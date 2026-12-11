@@ -124,3 +124,32 @@ def test_check_dap_status_handling(monkeypatch):
     answers[:] = [(403, None)]
     with pytest.raises(ConnectionError, match="403"):
         core.check_dap("https://x/a.ncml")
+
+
+def test_fallback_to_pydap(monkeypatch):
+    import xarray as xr
+
+    calls = []
+    monkeypatch.setattr(core, "check_dap", lambda url: None)
+    monkeypatch.setattr(core, "pydap_available", lambda: True)
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    monkeypatch.setitem(core._ENGINE, "name", "netcdf4")
+
+    def fake_open(url, engine=None, **kw):
+        calls.append(engine)
+        if engine == "netcdf4":
+            raise OSError(-68, "NetCDF: I/O failure")
+        return xr.Dataset({"a": ("x", [1.0])})
+
+    monkeypatch.setattr(core.xr, "open_dataset", fake_open)
+    ds = core.open_met_dataset("https://x/y.ncml")
+    assert float(ds.a[0]) == 1.0
+    assert calls == ["netcdf4", "netcdf4", "netcdf4", "pydap"]
+    assert core._ENGINE["name"] == "pydap"
+    calls.clear()
+    core.open_met_dataset("https://x/z.ncml")  # resten av prosessen: pydap direkte
+    assert calls == ["pydap"]
+
+
+def test_pydap_installed():
+    assert core.pydap_available()

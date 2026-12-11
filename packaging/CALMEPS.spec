@@ -10,20 +10,20 @@ ROOT = Path(SPECPATH).parent  # noqa: F821
 version = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "calmeps" / "__init__.py").read_text()).group(1)
 
 datas, binaries, hiddenimports = [], [], []
-for pkg in ("pyproj", "netCDF4", "cftime", "tkintermapview", "certifi"):
+for pkg in ("pyproj", "netCDF4", "cftime", "tkintermapview", "certifi", "pydap"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
     hiddenimports += h
 datas += collect_data_files("xarray")
-for pkg in ("xarray", "pandas", "numpy", "netCDF4", "scipy", "openpyxl"):
+for pkg in ("xarray", "pandas", "numpy", "netCDF4", "scipy", "openpyxl", "pydap", "requests"):
     try:
         datas += copy_metadata(pkg)
     except Exception:
         pass
 hiddenimports += collect_submodules("calmeps")
 hiddenimports += ["openpyxl", "scipy.interpolate", "scipy.spatial", "PIL._tkinter_finder",
-                  "xarray.backends.netCDF4_", "matplotlib.backends.backend_agg"]
+                  "xarray.backends.netCDF4_", "xarray.backends.pydap_", "matplotlib.backends.backend_agg"]
 
 a = Analysis(
     [str(ROOT / "run_calmeps.py")],

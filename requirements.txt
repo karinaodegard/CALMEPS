@@ -10,3 +10,4 @@ matplotlib>=3.8
 requests>=2.31
 tkintermapview>=1.29
 Pillow>=10
+pydap>=3.5

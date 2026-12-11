@@ -1,0 +1,40 @@
+name: Sammenlign netcdf4 og pydap
+on:
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Lag CALMET.inp (Trondheim, 30 × 30 à 200 m)
+        run: |
+          python - "$RUNNER_TEMP/CALMET.inp" <<'PY'
+          import datetime as dt, sys
+          from pyproj import Transformer
+          d = dt.date.today() - dt.timedelta(days=8)
+          x, y = Transformer.from_crs("EPSG:4326", "EPSG:32633", always_xy=True).transform(10.39, 63.43)
+          vals = dict(IBYR=d.year, IBMO=d.month, IBDY=d.day, IBHR=0, IEYR=d.year, IEMO=d.month, IEDY=d.day,
+                      IEHR=23, PMAP="UTM", IUTMZN=33, UTMHEM="N", NX=30, NY=30, DGRIDKM=0.2, ABTZ="UTC+0100",
+                      XORIGKM=round(x / 1000 - 3, 3), YORIGKM=round(y / 1000 - 3, 3))
+          open(sys.argv[1], "w").write("CALMET.INP 2.1\n" + "".join(f"  ({k})   ! {k} = {v} !\n" for k, v in vals.items()))
+          PY
+      - name: netcdf4 og pydap
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          for e in netcdf4 pydap; do
+            CALMEPS_ENGINE=$e python -m calmeps --inp "$RUNNER_TEMP/CALMET.inp" --prosjekt E \
+              --epost karinaodegard@users.noreply.github.com --kjerner 1 --mappe "$RUNNER_TEMP/$e" &
+          done
+          wait
+          for e in netcdf4 pydap; do echo "== $e"; ls -la "$RUNNER_TEMP/$e"; grep -h "pydap\|OK 20" "$RUNNER_TEMP/$e"/*.log; done
+          for f in $(cd "$RUNNER_TEMP/netcdf4" && ls *_3D.DAT *_CLOUD.DAT ALL_CLOUD.DAT); do
+            if cmp -s "$RUNNER_TEMP/netcdf4/$f" "$RUNNER_TEMP/pydap/$f"; then echo "IDENTISK: $f"
+            else echo "FORSKJELL: $f"; diff "$RUNNER_TEMP/netcdf4/$f" "$RUNNER_TEMP/pydap/$f" | head -20; exit 1; fi
+          done

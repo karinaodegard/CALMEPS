@@ -66,8 +66,11 @@ jobs:
       - name: Selvtest GUI
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$BIN" --selftest-gui; else "$BIN" --selftest-gui; fi
-      - name: Selvtest OPeNDAP (thredds.met.no)
-        run: '"$BIN" --selftest-net'
+      - name: Selvtest OPeNDAP (thredds.met.no, netcdf4 og pydap)
+        run: |
+          "$BIN" --selftest-net | tee net.txt
+          grep -q "OK med netcdf4" net.txt
+          grep -q "OK med pydap" net.txt
       - name: 16 KB minnesider (Asahi/Fedora på Apple Silicon)
         if: runner.os == 'Linux'
         run: python packaging/check_elf_pagesize.py dist/CALMEPS

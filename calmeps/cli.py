@@ -105,15 +105,25 @@ def check_opendap(email: str, out_dir: str | None = None) -> tuple[bool, list[st
         if code not in (None, 200):
             errors.append(f"{name}: HTTP {code}")
             continue
-        try:
-            ds = xr.open_dataset(url, engine="netcdf4", chunks=None)
-            v = ds["air_temperature_ml"].isel(time=0, hybrid=-1, y=slice(500, 502), x=slice(400, 402)).values
-            ds.close()
-            lines.append(f"OPeNDAP OK: {name} (T = {float(v.ravel()[0]) - 273.15:.1f} °C)")
+        ok_any = False
+        for engine in ("netcdf4", "pydap"):
+            if engine == "pydap" and not core.pydap_available():
+                continue
+            try:
+                ds = (xr.open_dataset(url, engine="netcdf4", chunks=None) if engine == "netcdf4"
+                      else core.open_pydap(url))
+                v = ds["air_temperature_ml"].isel(time=0, hybrid=-1, y=slice(500, 502), x=slice(400, 402)).values
+                ds.close()
+                lines.append(f"OPeNDAP OK med {engine}: {name} (T = {float(v.ravel()[0]) - 273.15:.1f} °C)")
+                ok_any = True
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{engine} {name}: {type(exc).__name__}: {exc}")
+        if ok_any:
+            if any(e.startswith("netcdf4 ") for e in errors):
+                lines.append("netCDF-biblioteket virker ikke her, men pydap gjør det. CALMEPS bytter "
+                             "automatisk til pydap under uttrekket.")
             return True, lines
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{name}: {type(exc).__name__}: {exc}")
-    lines += [f"OPeNDAP FEIL: {e}" for e in errors[:3]]
+    lines += [f"OPeNDAP FEIL: {e}" for e in errors[:4]]
     if any("HTTP 4" in e or "HTTP 5" in e for e in errors):
         lines.append("THREDDS avviser eller er overbelastet akkurat nå. Prøv igjen om litt, og kjør "
                      "bare ett uttrekk om gangen fra samme nettverk.")

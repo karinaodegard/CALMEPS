@@ -1,7 +1,7 @@
 # ==================================================================================
 # CALMEPS – uttrekk av MEPS-data (MET Norway) til CALMET 3D.DAT og CLOUD.DAT
 # ==================================================================================
-# Versjon 2.0.1
+# Versjon 2.0.2
 #
 # Henter MEPS 2,5 km fra MET Norways THREDDS-arkiv (OPeNDAP) for et kvadratisk område
 # rundt et senterpunkt, interpolerer til faste høyder og skriver:
@@ -24,7 +24,7 @@ import pandas as pd
 import xarray as xr
 from pyproj import Transformer
 
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 
 
 def solar_elevation(dt_utc, lat, lon):
@@ -419,21 +419,63 @@ def check_dap(url, waits=_WAITS, sleep=time.sleep):
         raise ConnectionError(f"THREDDS svarte HTTP {code} for {name}")
 
 
-# Hjelpefunksjon for å laste ned robust med fast netcdf4-motor
-def open_met_dataset(url):
-    check_dap(url)
-    max_retries = 3
+# Motor for OPeNDAP: netcdf4 (netCDF-C/libcurl) eller pydap (ren Python via requests).
+# CALMEPS_ENGINE=pydap tvinger pydap. Ellers brukes netcdf4, og pydap tas i bruk resten av
+# prosessen hvis netCDF-biblioteket ikke får åpnet en fil som HTTPS-sjekken fant.
+_ENGINE = {"name": os.environ.get("CALMEPS_ENGINE", "netcdf4").strip().lower() or "netcdf4"}
+
+
+def _with_retries(fn, max_retries=3):
     for attempt in range(max_retries):
         try:
-            # uten dask (chunks=None). Med chunks={} ble hver variabel delt i
-            # mange små OPeNDAP-forespørsler som gikk i parallell og ga «DAP failure».
-            ds = xr.open_dataset(url, engine='netcdf4', chunks=None)
-            return ds
+            return fn()
         except Exception as e:
             if attempt < max_retries - 1:
                 time.sleep(random.uniform(2.0, 5.0)) # Exponential backoff
             else:
                 raise e
+
+
+def pydap_available():
+    try:
+        import pydap.client  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def open_pydap(url):
+    """Åpner med pydap (DAP2 over vanlig HTTPS, samme sertifikater som requests)."""
+    import requests
+    session = requests.Session()
+    session.headers["User-Agent"] = _NET["ua"]
+    last = None
+    for u in (url, "dap2://" + url.split("://", 1)[1]):
+        try:
+            return xr.open_dataset(u, engine="pydap", session=session, chunks=None)
+        except Exception as e:
+            last = e
+    raise last
+
+
+# Hjelpefunksjon for å laste ned robust med fast netcdf4-motor
+def open_met_dataset(url):
+    check_dap(url)
+    if _ENGINE["name"] == "pydap":
+        return _with_retries(lambda: open_pydap(url))
+    try:
+        # uten dask (chunks=None). Med chunks={} ble hver variabel delt i
+        # mange små OPeNDAP-forespørsler som gikk i parallell og ga «DAP failure».
+        return _with_retries(lambda: xr.open_dataset(url, engine='netcdf4', chunks=None))
+    except OSError as e:
+        if not pydap_available():
+            raise
+        name = url.rsplit("/", 1)[-1]
+        ds = _with_retries(lambda: open_pydap(url))
+        _ENGINE["name"] = "pydap"
+        _net_log(f"  netCDF-biblioteket fikk ikke åpnet {name} ({e}). "
+                 "Bruker pydap (vanlig HTTPS) for resten av uttrekket.")
+        return ds
 
 # --- Nettverksoppsett for OPeNDAP (netCDF-C/libcurl) ---
 def _rc_set(key, value):
