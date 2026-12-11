@@ -1,0 +1,20 @@
+name: Tester
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      - run: pip install -r requirements.txt pytest
+      - run: xvfb-run -a python -m pytest -v
+      - name: OPeNDAP mot thredds.met.no (varsler bare ved feil)
+        run: python -m calmeps --selftest-net || echo "::warning::thredds.met.no svarte ikke som forventet"

@@ -1,0 +1,12 @@
+numpy>=1.26
+scipy>=1.11
+pandas>=2.0
+xarray>=2024.1
+netCDF4>=1.6.5
+cftime>=1.6
+pyproj>=3.6
+openpyxl>=3.1
+matplotlib>=3.8
+requests>=2.31
+tkintermapview>=1.29
+Pillow>=10

@@ -1,0 +1,138 @@
+name: Bygg (Mac, Windows, Linux ARM)
+on:
+  workflow_dispatch:
+    inputs:
+      e2e:
+        description: "Ende-til-ende: hent én dag fra MEPS-arkivet med den ferdige appen"
+        type: boolean
+        default: true
+      publiser:
+        description: "Lag release (tag v<versjon> fra calmeps/__init__.py)"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            navn: macOS-AppleSilicon
+          - os: windows-latest
+            navn: Windows-x64
+          - os: ubuntu-22.04-arm
+            navn: Linux-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Systempakker (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libtk8.6 libtcl8.6 binutils
+      - name: Python-pakker
+        run: pip install -r requirements.txt pyinstaller pytest
+      - name: Tester
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a python -m pytest -q; else python -m pytest -q; fi
+      - name: Unike dylib-navn (macOS)
+        if: runner.os == 'macOS'
+        run: python packaging/dedupe_dylibs.py
+      - name: PyInstaller
+        run: pyinstaller --noconfirm packaging/CALMEPS.spec
+      - name: Finn programfil
+        run: |
+          case "$RUNNER_OS" in
+            macOS) echo "BIN=$PWD/dist/CALMEPS.app/Contents/MacOS/CALMEPS" >> "$GITHUB_ENV" ;;
+            Windows) echo "BIN=$PWD/dist/CALMEPS/CALMEPS-cli.exe" >> "$GITHUB_ENV" ;;
+            Linux) echo "BIN=$PWD/dist/CALMEPS/CALMEPS" >> "$GITHUB_ENV" ;;
+          esac
+      - name: Selvtest (import, PROJ, netCDF)
+        run: '"$BIN" --selftest'
+      - name: Selvtest GUI
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$BIN" --selftest-gui; else "$BIN" --selftest-gui; fi
+      - name: Selvtest OPeNDAP (thredds.met.no)
+        run: '"$BIN" --selftest-net'
+      - name: 16 KB minnesider (Asahi/Fedora på Apple Silicon)
+        if: runner.os == 'Linux'
+        run: python packaging/check_elf_pagesize.py dist/CALMEPS
+      - name: "E2E: én dag fra MEPS-arkivet, 10 km domene ved Trondheim"
+        if: github.event_name == 'push' || inputs.e2e
+        timeout-minutes: 50
+        run: |
+          D=$(python -c "import datetime as d;print((d.date.today()-d.timedelta(days=8)).isoformat())")
+          OUT="$RUNNER_TEMP/e2e"
+          "$BIN" --lat 63.43 --lon 10.39 --domene 10 --fra "$D" --til "$D" --prosjekt E2E \
+                 --epost karinaodegard@users.noreply.github.com --kjerner 1 --mappe "$OUT"
+          ls -la "$OUT"
+          F=$(ls "$OUT"/*_3D.DAT | head -1)
+          head -12 "$F"
+          python - "$F" <<'PY'
+          import sys
+          lines = open(sys.argv[1]).read().splitlines()
+          assert lines[0].startswith("3D.DAT"), lines[0]
+          n = sum(1 for l in lines if l[:4].isdigit() and len(l.split()) >= 4)
+          print(f"{len(lines)} linjer i 3D.DAT")
+          assert len(lines) > 1000
+          PY
+          ls "$OUT"/QA_Data_E2E.xlsx
+      - name: Pakk
+        run: |
+          mkdir -p ut
+          case "$RUNNER_OS" in
+            macOS) ditto -c -k --sequesterRsrc --keepParent dist/CALMEPS.app "ut/CALMEPS-${{ matrix.navn }}.zip" ;;
+            Windows) (cd dist && 7z a -tzip "../ut/CALMEPS-${{ matrix.navn }}.zip" CALMEPS > /dev/null) ;;
+            Linux) tar -C dist -czf "ut/CALMEPS-${{ matrix.navn }}.tar.gz" CALMEPS ;;
+          esac
+          ls -la ut
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CALMEPS-${{ matrix.navn }}
+          path: ut/*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publiser)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Finn versjon
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            v=$(python3 -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('calmeps/__init__.py').read()).group(1))")
+            echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: CALMEPS ${{ steps.ver.outputs.tag }}
+          files: artifacts/*
+          body: |
+            | Plattform | Fil |
+            |---|---|
+            | Mac med Apple Silicon (M1 og nyere) | `CALMEPS-macOS-AppleSilicon.zip` |
+            | Windows 10/11 (64-bit) | `CALMEPS-Windows-x64.zip` |
+            | Linux ARM64, f.eks. Fedora Asahi Remix på Mac M1/M2 | `CALMEPS-Linux-aarch64.tar.gz` |
+
+            Programmene er ikke signert. Se [README](https://github.com/${{ github.repository }}#installasjon) for første oppstart.
