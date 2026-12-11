@@ -6,7 +6,12 @@ tk = pytest.importorskip("tkinter")
 
 
 @pytest.fixture
-def app():
+def app(monkeypatch):
+    # Uten kartfliser: tkintermapview starter ellers 25 nedlastingstråder per vindu som lever videre
+    # etter testen (selve kartet testes i --selftest-gui i byggejobben).
+    import calmeps.mapview
+
+    monkeypatch.setattr(calmeps.mapview, "tkintermapview", None)
     try:
         root = tk.Tk()
     except tk.TclError:
