@@ -71,6 +71,9 @@ som i tidligere versjoner.
 
 ### Hvis ingen dager blir hentet
 
+CALMEPS henter data med netCDF-biblioteket. Hvis det ikke får kontakt med MET, men vanlig HTTPS
+virker, bytter CALMEPS automatisk til pydap (ren Python, samme sertifikater som resten av programmet). Resultatet er byte for byte det samme. Det står i loggen når det skjer.
+
 Trykk **Test forbindelse til MET**. Testen henter samme fil med to metoder (vanlig HTTPS og
 OPeNDAP via netCDF-biblioteket) og viser feilmeldingen. Når en dag mangler, står årsaken også i loggen.
 
