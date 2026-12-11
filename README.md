@@ -87,7 +87,10 @@ Python 3.10 eller nyere med Tkinter. Tester: `python -m pytest`.
 Ubuntu 22.04 ARM64. Hvert bygg kjører selvtester (import, PROJ, GUI og OPeNDAP mot thredds.met.no)
 og henter én dag fra MEPS-arkivet med det ferdige programmet. Kjør med `publiser` for å lage en release.
 
-## Data og vilkår
+## Lisens, data og vilkår
+
+Kildekoden er lisensiert under [MIT-lisensen](LICENSE).
+
 
 MEPS-data © MET Norway, lisens [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Bakgrunnskart © Kartverket og © OpenStreetMap-bidragsytere. Stedssøk: Kartverket/Geonorge.
