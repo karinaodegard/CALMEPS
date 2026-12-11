@@ -1,4 +1,4 @@
-name: Bygg (Mac, Windows, Linux ARM)
+name: Bygg (Mac, Windows x64/ARM64, Linux ARM)
 on:
   workflow_dispatch:
     inputs:
@@ -26,6 +26,8 @@ jobs:
             navn: macOS-AppleSilicon
           - os: windows-latest
             navn: Windows-x64
+          - os: windows-11-arm
+            navn: Windows-ARM64
           - os: ubuntu-22.04-arm
             navn: Linux-aarch64
     runs-on: ${{ matrix.os }}
@@ -96,7 +98,7 @@ jobs:
           mkdir -p ut
           case "$RUNNER_OS" in
             macOS) ditto -c -k --sequesterRsrc --keepParent dist/CALMEPS.app "ut/CALMEPS-${{ matrix.navn }}.zip" ;;
-            Windows) (cd dist && 7z a -tzip "../ut/CALMEPS-${{ matrix.navn }}.zip" CALMEPS > /dev/null) ;;
+            Windows) (cd dist && python -m zipfile -c "../ut/CALMEPS-${{ matrix.navn }}.zip" CALMEPS) ;;
             Linux) tar -C dist -czf "ut/CALMEPS-${{ matrix.navn }}.tar.gz" CALMEPS ;;
           esac
           ls -la ut
@@ -134,7 +136,8 @@ jobs:
             | Plattform | Fil |
             |---|---|
             | Mac med Apple Silicon (M1 og nyere) | `CALMEPS-macOS-AppleSilicon.zip` |
-            | Windows 10/11 (64-bit) | `CALMEPS-Windows-x64.zip` |
+            | Windows 10/11 på vanlig PC (Intel/AMD) | `CALMEPS-Windows-x64.zip` |
+            | Windows 11 på ARM (f.eks. Parallels på Mac, Snapdragon-PC) | `CALMEPS-Windows-ARM64.zip` |
             | Linux ARM64, f.eks. Fedora Asahi Remix på Mac M1/M2 | `CALMEPS-Linux-aarch64.tar.gz` |
 
             Programmene er ikke signert. Se [README](https://github.com/${{ github.repository }}#installasjon) for første oppstart.

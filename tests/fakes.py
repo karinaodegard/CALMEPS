@@ -2,7 +2,7 @@
 import os
 
 
-def fake_worker(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_email, q_out):
+def fake_worker(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_email, q_out, grid_params=None):
     days, idx = chunk_data
     q_out.put(("log", f"chunk {idx}: {len(days)} dager, sone {zone}, domene {domain_size}"))
     rows = []
@@ -14,8 +14,9 @@ def fake_worker(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_ema
     base = f"MEPS_{days[0]:%Y%m%d}-{days[-1]:%Y%m%d}_{p_name}_{idx:02d}"
     with open(os.path.join(out_dir, base + "_3D.DAT"), "w") as f:
         f.write("3D.DAT\n")
-    with open(os.path.join(out_dir, base + "_CLOUD.DAT"), "w") as f:
-        f.write(f"CLOUD {idx}\n")
+    if grid_params:
+        with open(os.path.join(out_dir, base + "_CLOUD.DAT"), "w") as f:
+            f.write(f"CLOUD {idx} {grid_params['NX']}\n")
     return f"File {base}_3D.DAT complete."
 
 

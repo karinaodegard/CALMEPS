@@ -29,6 +29,7 @@ class Job:
     email: str = ""
     cores: int = 4
     forecast: bool = False
+    grid: dict | None = None  # CALMET-gitteret (fra CALMET.inp/CALPUFF.inp) for gridded CLOUD.DAT
 
     def validate(self) -> None:
         if "@" not in self.email or "." not in self.email.split("@")[-1]:
@@ -99,12 +100,15 @@ class Runner:
         self.log(f"Starter CALMEPS {core.VERSION}: {total} dag(er) i {len(chunks)} måned(er), {n} parallelle prosesser.")
         self.log(f"Senter {j.center_x:.0f} / {j.center_y:.0f} (UTM {j.zone}), domene {j.domain_km:g} km. "
                  f"Utmappe: {j.out_dir}")
+        if j.grid:
+            g = j.grid
+            self.log(f"CLOUD.DAT lages på CALMET-gitteret {g['NX']} × {g['NY']} à {g['DGRIDKM']:g} km.")
         ctx = mp.get_context("spawn")
         manager = ctx.Manager()
         q = manager.Queue()
         worker = partial(self.worker_fn, p_name=name, zone=str(int(j.zone)), cx=float(j.center_x),
                          cy=float(j.center_y), out_dir=j.out_dir, domain_size=float(j.domain_km),
-                         user_email=j.email, q_out=q)
+                         user_email=j.email, q_out=q, grid_params=j.grid)
         results: list = []
         errors: list = []
 

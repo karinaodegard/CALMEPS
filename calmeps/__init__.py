@@ -1,4 +1,4 @@
 """CALMEPS – MEPS (MET Norway) til CALMET 3D.DAT/CLOUD.DAT, med kart-GUI."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 APP_NAME = "CALMEPS"

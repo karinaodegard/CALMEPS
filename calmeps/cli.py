@@ -11,13 +11,14 @@ import argparse
 import sys
 
 from . import __version__
-from .geo import DOMAIN_CHOICES_KM, domain_choice_for, latlon_to_utm, read_mpv, utm_to_latlon, utm_zone_norway
+from .geo import DOMAIN_CHOICES_KM, domain_choice_for, latlon_to_utm, read_inp, utm_to_latlon, utm_zone_norway
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="CALMEPS", description="MEPS (MET Norway) til CALMET 3D.DAT og CLOUD.DAT.")
     p.add_argument("--version", action="version", version=f"CALMEPS {__version__}")
-    p.add_argument("--mpv", help="hent senter, sone, domene og periode fra en .mpv-prosjektfil")
+    p.add_argument("--inp", help="hent gitter, sone og periode fra CALMET.inp eller CALPUFF.inp "
+                                 "(gir også CLOUD.DAT på CALMET-gitteret)")
     p.add_argument("--prosjekt", help="prosjektnavn (brukes i filnavn)")
     p.add_argument("--lat", type=float)
     p.add_argument("--lon", type=float)
@@ -40,33 +41,76 @@ def build_parser() -> argparse.ArgumentParser:
 def job_from_args(a):
     from .runner import Job
 
-    d = read_mpv(a.mpv) if a.mpv else {}
+    d = read_inp(a.inp) if a.inp else {}
     zone = a.sone or d.get("utm_zone")
+    grid = d.get("grid")
     if a.x is not None and a.y is not None:
         if not zone:
             raise SystemExit("Oppgi --sone sammen med --x/--y.")
         cx, cy = a.x, a.y
+        grid = None
     elif a.lat is not None and a.lon is not None:
         zone = zone or utm_zone_norway(a.lon)
         cx, cy = latlon_to_utm(a.lat, a.lon, zone)
-    elif "center_x" in d and zone:
+        grid = None
+    elif "center_x" in d:
         cx, cy = d["center_x"], d["center_y"]
-    elif "lat" in d:
-        zone = zone or utm_zone_norway(d["lon"])
-        cx, cy = latlon_to_utm(d["lat"], d["lon"], zone)
     else:
-        raise SystemExit("Oppgi senter med --lat/--lon, --x/--y eller --mpv.")
+        raise SystemExit("Oppgi senter med --lat/--lon, --x/--y eller --inp.")
+    if grid and int(grid["IUTMZN"]) != int(zone):
+        grid = None
     dom = a.domene or (domain_choice_for(d["domain_km"]) if "domain_km" in d else 15)
-    out = a.mappe
-    if not out and a.mpv:
-        import os
-
-        out = os.path.join(os.path.dirname(os.path.abspath(a.mpv)), "calmet_input")
-    if not out:
+    if not a.mappe:
         raise SystemExit("Oppgi --mappe.")
-    return Job(project=a.prosjekt or d.get("project_name") or "CALMEPS", out_dir=out, center_x=float(cx),
+    return Job(project=a.prosjekt or d.get("project_name") or "CALMEPS", out_dir=a.mappe, center_x=float(cx),
                center_y=float(cy), zone=int(zone), domain_km=float(dom), start=a.fra or d.get("start_date", ""),
-               end=a.til or d.get("end_date", ""), email=a.epost or "", cores=a.kjerner, forecast=a.prognose)
+               end=a.til or d.get("end_date", ""), email=a.epost or "", cores=a.kjerner, forecast=a.prognose,
+               grid=grid)
+
+
+def check_opendap(email: str, out_dir: str | None = None) -> tuple[bool, list[str]]:
+    """Sjekker forbindelsen til thredds.met.no både med requests og med netCDF-biblioteket (OPeNDAP).
+
+    Returnerer (ok, linjer med resultat). Brukes av «Test forbindelse» og --selftest-net.
+    """
+    import os
+    import tempfile
+    from datetime import date, timedelta
+
+    import netCDF4
+
+    from . import core
+
+    lines = [f"netCDF4 {netCDF4.__version__}, netCDF-C {netCDF4.__netcdf4libversion__}"]
+    d_out = out_dir if out_dir and os.path.isdir(out_dir) else tempfile.mkdtemp()
+    core.setup_dods_conf(d_out, email)
+    if os.environ.get("https_proxy"):
+        lines.append(f"Proxy: {os.environ['https_proxy']}")
+    urls = []
+    for back in range(5, 10):
+        d = date.today() - timedelta(days=back)
+        urls.append(f"https://thredds.met.no/thredds/dodsC/meps25epsarchive/{d:%Y/%m/%d}/"
+                    f"meps_det_ml_{d:%Y%m%d}T00Z.ncml")
+    try:
+        import requests
+
+        r = requests.get(urls[0] + ".dds", timeout=30, headers={"User-Agent": f"CALMEPS/{__version__} ({email})"})
+        lines.append(f"HTTPS (requests): {r.status_code} {r.reason}")
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"HTTPS (requests) FEILET: {type(exc).__name__}: {exc}")
+    errors = []
+    for url in urls:
+        try:
+            ds = core.open_met_dataset(url)
+            v = ds["air_temperature_ml"].isel(time=0, hybrid=-1, y=slice(500, 502), x=slice(400, 402)).values
+            ds.close()
+            lines.append(f"OPeNDAP OK: {url.rsplit('/', 1)[-1]} (T = {float(v.ravel()[0]) - 273.15:.1f} °C)")
+            return True, lines
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{url.rsplit('/', 1)[-1]}: {type(exc).__name__}: {exc}")
+    lines += [f"OPeNDAP FEIL: {e}" for e in errors[:3]]
+    lines.append("Forbindelsen til MET virker ikke fra netCDF-biblioteket.")
+    return False, lines
 
 
 def selftest() -> int:
@@ -106,31 +150,12 @@ def selftest_gui() -> int:
 
 
 def selftest_net() -> int:
-    """Åpner ett MEPS-datasett over OPeNDAP og leser et lite utsnitt (sjekker DAP i netCDF-biblioteket)."""
     import os
-    import tempfile
-    from datetime import date, timedelta
 
-    import xarray as xr
-
-    from .core import setup_dods_conf
-
-    tmp = tempfile.mkdtemp()
-    setup_dods_conf(tmp, os.environ.get("CALMEPS_EPOST", "calmeps-selftest@users.noreply.github.com"))
-    last = None
-    for back in range(5, 12):
-        d = date.today() - timedelta(days=back)
-        url = (f"https://thredds.met.no/thredds/dodsC/meps25epsarchive/{d:%Y/%m/%d}/"
-               f"meps_det_ml_{d:%Y%m%d}T00Z.ncml")
-        try:
-            ds = xr.open_dataset(url, engine="netcdf4")
-            v = ds["air_temperature_ml"].isel(time=0, hybrid=-1, y=slice(500, 502), x=slice(400, 402)).values
-            print(f"OPeNDAP OK: {url} -> {v.ravel()[:2]}")
-            return 0
-        except Exception as exc:  # noqa: BLE001
-            last = exc
-    print(f"OPeNDAP FEIL: {last}")
-    return 1
+    ok, lines = check_opendap(os.environ.get("CALMEPS_EPOST", "calmeps-selftest@users.noreply.github.com"))
+    for line in lines:
+        print(line)
+    return 0 if ok else 1
 
 
 def main(argv=None) -> int:

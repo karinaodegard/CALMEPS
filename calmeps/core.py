@@ -1,18 +1,18 @@
 # ==================================================================================
 # CALMEPS – uttrekk av MEPS-data (MET Norway) til CALMET 3D.DAT og CLOUD.DAT
 # ==================================================================================
-# Versjon 1.0.0
+# Versjon 1.1.0
 #
 # Henter MEPS 2,5 km fra MET Norways THREDDS-arkiv (OPeNDAP) for et kvadratisk område
 # rundt et senterpunkt, interpolerer til faste høyder og skriver:
 #   <prosjekt>_..._3D.DAT      CALMET 3D.DAT (M3DDAT)
-#   <prosjekt>_..._CLOUD.DAT   gridded CLOUD.DAT (MCLOUD=2), når en .mpv-prosjektfil
-#                              ligger i mappen over utmappen
+#   <prosjekt>_..._CLOUD.DAT   gridded CLOUD.DAT (MCLOUD=2) på CALMET-gitteret, når
+#                              gitteret er oppgitt (grid_params, f.eks. fra CALMET.inp)
 #   QA_Data_<prosjekt>.xlsx    tidsserie i punktet nærmest senteret (lages av runner.py)
 #   *_snowmap.npy / *_snowmap_grid.npz   snødekke per MEPS-celle med UTM-koordinater
 #
-# MET Norway krever at klienten identifiserer seg. E-postadressen legges i .dodsrc
-# (HTTP.USER_AGENT) i utmappen.
+# MET Norway krever at klienten identifiserer seg. E-postadressen sendes som HTTP User-Agent
+# (settes direkte i netCDF-biblioteket og i .dodsrc i utmappen).
 # ==================================================================================
 import os
 import random
@@ -24,7 +24,7 @@ import pandas as pd
 import xarray as xr
 from pyproj import Transformer
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def calculate_pg_class(ws, cl_10, dt):
@@ -346,17 +346,61 @@ def open_met_dataset(url):
             else:
                 raise e
 
-# --- ToS-Compliant .dodsrc Config Generator ---
-def setup_dods_conf(out_dir, email):
-    conf_path = os.path.join(out_dir, ".dodsrc")
-    with open(conf_path, "w") as f:
-        f.write(f"HTTP.USER_AGENT=CALMEPS_Extractor/1.4.9 ({email})\n")
-        # tidsavbrudd så en hengende forbindelse ikke stopper kjøringen for alltid
-        f.write("HTTP.TIMEOUT=600\n")
-        f.write("HTTP.CONNECTTIMEOUT=60\n")
-    os.environ["DODS_CONF"] = conf_path
+# --- Nettverksoppsett for OPeNDAP (netCDF-C/libcurl) ---
+def _rc_set(key, value):
+    try:
+        import netCDF4
+        fn = getattr(netCDF4, "rc_set", None)
+        if fn is not None:
+            fn(key, str(value))
+    except Exception:
+        pass
 
-def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_email, q_out):
+
+def setup_dods_conf(out_dir, email):
+    """Identifikasjon, tidsavbrudd, sertifikater og proxy for netCDF-Cs libcurl.
+
+    netCDF-C leser ikke DODS_CONF, men .dodsrc i hjemmemappen eller arbeidsmappen. Derfor settes
+    verdiene også direkte med netCDF4.rc_set. libcurl bruker bare proxy fra miljøvariabler, så en
+    proxy satt i operativsystemet (Windows/macOS) kopieres dit.
+    """
+    ua = f"CALMEPS/{VERSION} ({email})"
+    conf_path = os.path.join(out_dir, ".dodsrc")
+    try:
+        with open(conf_path, "w") as f:
+            f.write(f"HTTP.USERAGENT={ua}\n")
+            f.write("HTTP.TIMEOUT=600\n")
+            f.write("HTTP.CONNECTTIMEOUT=60\n")
+        os.environ["DODS_CONF"] = conf_path
+    except OSError:
+        pass
+    _rc_set("HTTP.USERAGENT", ua)
+    _rc_set("HTTP.TIMEOUT", 600)
+    _rc_set("HTTP.CONNECTTIMEOUT", 60)
+    try:
+        import certifi
+        ca = os.environ.get("SSL_CERT_FILE") or os.environ.get("CURL_CA_BUNDLE") or certifi.where()
+        if os.path.exists(ca):
+            _rc_set("HTTP.SSL.CAINFO", ca)
+    except Exception:
+        pass
+    try:
+        if not any(os.environ.get(k) for k in ("https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY")):
+            import urllib.request
+            proxy = urllib.request.getproxies().get("https")
+            if proxy:
+                os.environ["https_proxy"] = proxy
+                _rc_set("HTTP.PROXY.SERVER", proxy)
+    except Exception:
+        pass
+
+
+def _short_err(e):
+    msg = f"{type(e).__name__}: {e}"
+    return msg if len(msg) < 300 else msg[:300] + " …"
+
+
+def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_email, q_out, grid_params=None):
     month_dates, chunk_idx = chunk_data
     try:
         setup_dods_conf(out_dir, user_email)
@@ -399,6 +443,7 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                 sources.append((f"meps_subset_2_5km_{dt_str}T00Z{ext}", None))
             
             found = False
+            open_errors = {}
             for ml_fn, sfc_fn in sources:
                 try:
                     ds = open_met_dataset(base + ml_fn)
@@ -639,10 +684,16 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                         ds.close(); found = True; break
                     else:
                         ds.close()
-                except: continue
+                except Exception as _e:
+                    open_errors[ml_fn] = _short_err(_e)
+                    continue
                 
             if not found:
                 log_local(f"  [MISSING DATA] {dt_str} - Marked for gap-fill")
+                # vis hvorfor (ulike feilmeldinger fra forsøkene på å åpne filene)
+                for _msg in list(dict.fromkeys(open_errors.values()))[:3]:
+                    _fns = [k for k, v in open_errors.items() if v == _msg]
+                    log_local(f"    {len(_fns)} fil(er), f.eks. {_fns[0]}: {_msg}")
                 collected_data.append({'found': False, 'orig_date': curr})
                 if q_out: q_out.put(('progress', 1))
         
@@ -740,28 +791,17 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                               np.concatenate(final_graupel),
                               zone, x1_km, y1_km)
                               
-        # Generate CLOUD.DAT by reading the .mpv project file
-        try:
-            import json, glob
-            proj_dir = os.path.dirname(out_dir)
-            mpv_path = os.path.join(proj_dir, f"{p_name}.mpv")
-            if not os.path.exists(mpv_path):
-                mpv_candidates = glob.glob(os.path.join(proj_dir, "*.mpv"))
-                if mpv_candidates:
-                    mpv_path = mpv_candidates[0]
-            if os.path.exists(mpv_path) and 'utm_coords_sub' in locals():
-                with open(mpv_path, 'r', encoding='utf-8') as f:
-                    proj_data = json.load(f)
-                
+        # Gridded CLOUD.DAT på CALMET-gitteret (grid_params: NX, NY, XORIGKM, YORIGKM, DGRIDKM, IUTMZN)
+        if grid_params:
+            try:
                 params = {
-                    'NX': proj_data['nx'],
-                    'NY': proj_data['ny'],
-                    'XORIGKM': float(proj_data['xorig_km']),
-                    'YORIGKM': float(proj_data['yorig_km']),
-                    'DGRIDKM': float(proj_data['dgrid_km']),
-                    'IUTMZN': proj_data['utm_zone']
+                    'NX': int(grid_params['NX']),
+                    'NY': int(grid_params['NY']),
+                    'XORIGKM': float(grid_params['XORIGKM']),
+                    'YORIGKM': float(grid_params['YORIGKM']),
+                    'DGRIDKM': float(grid_params['DGRIDKM']),
+                    'IUTMZN': int(grid_params.get('IUTMZN', zone))
                 }
-                
                 cpath = os.path.join(out_dir, f"{base_name}_CLOUD.DAT")
                 log_local(f"Genererer gridded CLOUD.DAT for {params['NX']}x{params['NY']} domene: {cpath}")
                 write_clouddat_file_interp(
@@ -769,8 +809,8 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                     np.concatenate(final_clouds), np.concatenate(final_ceil),
                     utm_coords_sub[0], utm_coords_sub[1], params
                 )
-        except Exception as e:
-            log_local(f"Feil under generering av CLOUD.DAT fra .mpv: {e}")
+            except Exception as e:
+                log_local(f"Feil under generering av CLOUD.DAT: {e}")
         
         if q_out: q_out.put(('qa_data', (qa_series, qa_node_info)))
         return f"File {base_name}_3D.DAT complete{(' (Gap-filled)' if gaps_filled > 0 else '')}."

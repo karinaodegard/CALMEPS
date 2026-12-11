@@ -21,9 +21,10 @@ MEPS_COLOR = "#1f5fbf"
 class MapView(ttk.Frame):
     """on_click(lat, lon) kalles ved klikk i kartet."""
 
-    def __init__(self, parent, on_click=None, tiles: str = "Kartverket topo"):
+    def __init__(self, parent, on_click=None, on_search=None, tiles: str = "Kartverket topo"):
         super().__init__(parent)
         self.on_click = on_click
+        self.on_search = on_search or on_click
         self.overlays: dict[str, list] = {}
         self._marker = None
         self.var_tiles = tk.StringVar(value=tiles if tiles in TILE_SERVERS else "Kartverket topo")
@@ -80,8 +81,9 @@ class MapView(ttk.Frame):
         threading.Thread(target=work, daemon=True).start()
 
     def _choose(self, lat, lon):
-        if self.on_click:
-            self.on_click(lat, lon)
+        """Treff fra søk: sett senter og zoom inn."""
+        if self.on_search:
+            self.on_search(lat, lon)
 
     def _show_hits(self, text, hits):
         if not hits:
@@ -112,7 +114,8 @@ class MapView(ttk.Frame):
 
     def _clicked(self, coords):
         lat, lon = coords
-        self._choose(float(lat), float(lon))
+        if self.on_click:
+            self.on_click(float(lat), float(lon))
 
     # ------------------------------------------------------------------ overlegg
     def set_center(self, lat: float, lon: float):

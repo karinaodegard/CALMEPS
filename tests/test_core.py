@@ -35,3 +35,15 @@ def test_pg_class_range():
 def test_no_personal_defaults():
     src = open(core.__file__, encoding="utf-8").read()
     assert "@nemko" not in src.lower() and "DEFAULTS" not in src
+
+
+def test_network_settings_in_netcdf(tmp_path):
+    import netCDF4
+    import pytest
+
+    if not hasattr(netCDF4, "rc_get"):
+        pytest.skip("netCDF4 uten rc_get")
+    core.setup_dods_conf(str(tmp_path), "a@b.no")
+    assert "a@b.no" in (netCDF4.rc_get("HTTP.USERAGENT") or "")
+    ca = netCDF4.rc_get("HTTP.SSL.CAINFO") or ""
+    assert ca.endswith(".pem")

@@ -58,3 +58,19 @@ def test_settings_saved(app, isolated_home):
 
     d = settings.load()
     assert d["email"] == "a@b.no" and abs(d["lat"] - 63.43) < 1e-9
+
+
+def test_inp_import_and_grid(app, tmp_path):
+    from test_geo import CALMET_INP
+
+    p = tmp_path / "CALMET.inp"
+    p.write_text(CALMET_INP, encoding="latin-1")
+    app.v_email.set("a@b.no")
+    app.apply_inp(str(p))
+    assert app.v_zone.get() == "32" and app.domain_km() == 10
+    assert app.v_start.get() == "2026-11-30" and app.v_end.get() == "2026-12-01"
+    job = app.make_job(False)
+    assert job.grid and job.grid["NX"] == 30
+    assert abs(job.center_x - 298630) < 1 and abs(job.center_y - 6698639) < 1
+    app.set_center(60.0, 5.0)  # flytter senteret -> gitteret gjelder ikke lenger
+    assert app.make_job(False).grid is None

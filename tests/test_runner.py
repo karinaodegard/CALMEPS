@@ -25,7 +25,8 @@ def test_runner_with_fake_worker(tmp_path):
     from fakes import fake_worker
 
     logs, prog = [], []
-    r = Runner(_job(tmp_path), log=logs.append, progress=prog.append, worker_fn=fake_worker)
+    grid = {"NX": 30, "NY": 30, "XORIGKM": 295.63, "YORIGKM": 6694.639, "DGRIDKM": 0.2, "IUTMZN": 32}
+    r = Runner(_job(tmp_path, grid=grid), log=logs.append, progress=prog.append, worker_fn=fake_worker)
     ok, msg = r.run()
     assert ok, (msg, logs)
     assert msg == "CALMEPS ferdig: 2 av 2 måned(er) OK."
@@ -33,7 +34,7 @@ def test_runner_with_fake_worker(tmp_path):
     names = sorted(os.listdir(out))
     assert "MEPS_20261129-20261130_Test_prosjekt_01_3D.DAT" in names
     assert "MEPS_20261201-20261202_Test_prosjekt_02_3D.DAT" in names
-    assert open(out / "ALL_CLOUD.DAT").read() == "CLOUD 1\nCLOUD 2\n"
+    assert open(out / "ALL_CLOUD.DAT").read() == "CLOUD 1 30\nCLOUD 2 30\n"
     qa = pd.read_excel(r.qa_file, sheet_name="QA_Timeseries")
     assert len(qa) == 4 * 24 and qa["Timestamp"].is_monotonic_increasing
     meta = pd.read_excel(r.qa_file, sheet_name="Metadata")
@@ -47,3 +48,11 @@ def test_forecast_with_fake(tmp_path):
     r = Runner(_job(tmp_path, forecast=True, start="", end=""), log=lambda m: None, forecast_fn=fake_forecast)
     ok, msg = r.run()
     assert ok and "fullført" in msg
+
+
+def test_runner_without_grid_makes_no_cloud(tmp_path):
+    from fakes import fake_worker
+
+    r = Runner(_job(tmp_path, end="2026-11-30"), log=lambda m: None, worker_fn=fake_worker)
+    ok, _ = r.run()
+    assert ok and not (tmp_path / "ut" / "ALL_CLOUD.DAT").exists()

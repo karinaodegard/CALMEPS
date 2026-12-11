@@ -54,14 +54,51 @@ def test_safe_name():
     assert geo.safe_name("  ") == "CALMEPS"
 
 
-def test_read_mpv(tmp_path):
-    p = tmp_path / "Leaparken.mpv"
-    p.write_text(json.dumps({"project_name": "Leaparken", "utm_zone": "32", "center_x": "297630.0",
-                             "center_y": "6697639.0", "lat": "60.365", "lon": "5.348", "domain_km": "6.0",
-                             "start_date": "20261130", "end_date": "2026-12-01"}), encoding="utf-8")
-    d = geo.read_mpv(str(p))
-    assert d["utm_zone"] == 32 and d["center_x"] == 297630.0 and d["domain_km"] == 6.0
+CALMET_INP = """CALMET.INP      2.1             Hour Start and End Times with Seconds
+     Starting date:    Year   (IBYR)  --    No default   ! IBYR = 2026 !
+                       Month  (IBMO)  --    No default   ! IBMO = 11 !
+                       Day    (IBDY)  --    No default   ! IBDY = 30 !
+     Starting time:    Hour   (IBHR)  --    No default   ! IBHR = 0 !
+     Ending date:      Year   (IEYR)  --    No default   ! IEYR = 2026 !
+                       Month  (IEMO)  --    No default   ! IEMO = 12 !
+                       Day    (IEDY)  --    No default   ! IEDY = 1 !
+     Ending time:      Hour   (IEHR)  --    No default   ! IEHR = 0 !
+     (PMAP)                     Default: UTM    ! PMAP = UTM !
+     (IUTMZN)                   No Default      ! IUTMZN = 32 !
+     (UTMHEM)                   Default: N      ! UTMHEM = N !
+            No. X grid cells (NX)      No default     ! NX = 30 !
+            No. Y grid cells (NY)      No default     ! NY = 40 !
+     Grid spacing (DGRIDKM)            No default     ! DGRIDKM = 0.2 !
+        X coordinate (XORIGKM)         No default     ! XORIGKM = 295.630 !
+        Y coordinate (YORIGKM)         No default     ! YORIGKM = 6694.639 !
+"""
+
+
+def test_read_calmet_inp(tmp_path):
+    p = tmp_path / "Leaparken.inp"
+    p.write_text(CALMET_INP, encoding="latin-1")
+    d = geo.read_inp(str(p))
+    assert d["project_name"] == "Leaparken" and d["utm_zone"] == 32
+    assert abs(d["center_x"] - 298630.0) < 1e-6 and abs(d["center_y"] - 6698639.0) < 1e-6
+    assert abs(d["domain_km"] - 8.0) < 1e-9
+    assert d["grid"] == {"NX": 30, "NY": 40, "XORIGKM": 295.63, "YORIGKM": 6694.639, "DGRIDKM": 0.2, "IUTMZN": 32}
     assert d["start_date"] == "2026-11-30" and d["end_date"] == "2026-12-01"
+    assert geo.domain_choice_for(d["domain_km"]) == 10
+
+
+def test_read_calpuff_style_and_errors(tmp_path):
+    txt = CALMET_INP.replace("! IEYR = 2026 !", "").replace("! IEMO = 12 !", "").replace("! IEDY = 1 !", "")
+    txt += "  Length of run (hours)  ! IRLG = 48 !\n"
+    p = tmp_path / "CALPUFF.INP"
+    p.write_text(txt, encoding="latin-1")
+    d = geo.read_inp(str(p))
+    assert d["end_date"] == "2026-12-01"
+    p.write_text(CALMET_INP.replace("PMAP = UTM", "PMAP = LCC"), encoding="latin-1")
+    with pytest.raises(ValueError, match="LCC"):
+        geo.read_inp(str(p))
+    p.write_text("ingenting her", encoding="latin-1")
+    with pytest.raises(ValueError, match="NX"):
+        geo.read_inp(str(p))
 
 
 def test_merge_cloud(tmp_path):

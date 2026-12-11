@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import __version__, settings
 from .geo import (DOMAIN_CHOICES_KM, ZONES, default_period, domain_choice_for, latlon_to_utm, meps_cells,
-                  parse_date, read_mpv, safe_name, square_latlon, utm_to_latlon, utm_zone_norway)
+                  parse_date, read_inp, safe_name, square_latlon, utm_to_latlon, utm_zone_norway)
 from .maps import open_path, parse_number
 from .mapview import MEPS_COLOR, MapView
 
@@ -39,6 +39,7 @@ class App(ttk.Frame):
         self.busy = False
         self.center: tuple[float, float] | None = None  # (lat, lon)
         self.last_qa: str | None = None
+        self.grid: dict | None = None  # CALMET-gitter fra .inp
         self._updating = False
 
         s, e = default_period()
@@ -78,7 +79,8 @@ class App(ttk.Frame):
         paned.add(top, weight=4)
         left = ttk.Frame(top)
         left.pack(side="left", fill="y", padx=(0, 8))
-        self.mapview = MapView(top, on_click=lambda la, lo: self.set_center(la, lo))
+        self.mapview = MapView(top, on_click=lambda la, lo: self.set_center(la, lo),
+                               on_search=lambda la, lo: self.set_center(la, lo, fit=True))
         self.mapview.pack(side="left", fill="both", expand=True)
 
         r = 0
@@ -95,8 +97,11 @@ class App(ttk.Frame):
         frm.pack(fill="x")
         frm.columnconfigure(1, weight=1)
         row("Navn:", ttk.Entry(frm, textvariable=self.v_project, width=24))
-        ttk.Button(frm, text="Hent fra prosjektfil (.mpv)…", command=self.load_mpv).grid(
+        ttk.Button(frm, text="Hent fra CALMET.inp / CALPUFF.inp…", command=self.load_inp).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        r += 1
+        self.lbl_grid = ttk.Label(frm, text="", foreground="#555", wraplength=330, justify="left")
+        self.lbl_grid.grid(row=r, column=0, columnspan=3, sticky="w")
         r += 1
 
         r = 0
@@ -131,7 +136,7 @@ class App(ttk.Frame):
         frm.pack(fill="x", pady=(8, 0))
         frm.columnconfigure(1, weight=1)
         cbd = ttk.Combobox(frm, textvariable=self.v_domain, values=list(DOMAIN_LABELS), state="readonly", width=24)
-        cbd.bind("<<ComboboxSelected>>", lambda ev: self._redraw())
+        cbd.bind("<<ComboboxSelected>>", lambda ev: self._redraw(fit=True))
         row("Størrelse:", cbd)
         ttk.Label(frm, textvariable=self.v_info, foreground="#555", justify="left", wraplength=330).grid(
             row=r, column=0, columnspan=3, sticky="w")
@@ -171,6 +176,8 @@ class App(ttk.Frame):
         ttk.Button(row2, text="Åpne mappe", command=self.open_out).pack(side="left", expand=True, fill="x", padx=4)
         self.btn_plot = ttk.Button(row2, text="QA-figur", command=self.qa_plot)
         self.btn_plot.pack(side="left", expand=True, fill="x")
+        self.btn_test = ttk.Button(btns, text="Test forbindelse til MET", command=self.test_connection)
+        self.btn_test.pack(fill="x", pady=(4, 0))
         self.pbar = ttk.Progressbar(left, mode="determinate", maximum=100)
         self.pbar.pack(fill="x", pady=(8, 2))
         ttk.Label(left, textvariable=self.v_status, wraplength=340, justify="left").pack(anchor="w")
@@ -197,6 +204,9 @@ class App(ttk.Frame):
         return DOMAIN_LABELS.get(self.v_domain.get(), 15)
 
     def set_center(self, lat: float, lon: float, fit: bool = False):
+        if self.grid is not None and self.center is not None and (
+                abs(lat - self.center[0]) > 1e-6 or abs(lon - self.center[1]) > 1e-6):
+            self._clear_grid()
         self.center = (float(lat), float(lon))
         self._updating = True
         self.v_lat.set(f"{lat:.6f}")
@@ -233,6 +243,7 @@ class App(ttk.Frame):
         if not (-300_000 < x < 1_300_000 and 6_000_000 < y < 8_000_000):
             return
         lat, lon = utm_to_latlon(x, y, self.zone())
+        self._clear_grid()
         self.center = (lat, lon)
         self._updating = True
         self.v_lat.set(f"{lat:.6f}")
@@ -284,36 +295,52 @@ class App(ttk.Frame):
             os.makedirs(p, exist_ok=True)
             open_path(p)
 
-    def load_mpv(self):
-        fn = filedialog.askopenfilename(title="Velg prosjektfil", filetypes=[("MacPuff/mCALMET", "*.mpv"),
-                                                                             ("Alle filer", "*.*")])
-        if not fn:
-            return
+    def load_inp(self):
+        fn = filedialog.askopenfilename(title="Velg CALMET.inp eller CALPUFF.inp",
+                                        filetypes=[("CALMET/CALPUFF", "*.inp *.INP"), ("Alle filer", "*.*")])
+        if fn:
+            self.apply_inp(fn)
+
+    def apply_inp(self, fn: str):
         try:
-            d = read_mpv(fn)
+            d = read_inp(fn)
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Prosjektfil", f"Kunne ikke lese {os.path.basename(fn)}:\n{exc}")
+            messagebox.showerror("Kontrollfil", f"Kunne ikke lese {os.path.basename(fn)}:\n{exc}")
             return
-        self.v_project.set(d.get("project_name", self.v_project.get()))
-        if d.get("utm_zone"):
-            self.v_zone.set(str(d["utm_zone"]))
-        if "center_x" in d:
-            lat, lon = utm_to_latlon(d["center_x"], d["center_y"], self.zone())
-            self.set_center(lat, lon)
-        elif "lat" in d:
-            self.set_center(d["lat"], d["lon"])
-        if "domain_km" in d:
-            self.v_domain.set(domain_label(domain_choice_for(d["domain_km"])))
+        self.v_zone.set(str(d["utm_zone"]))
+        lat, lon = utm_to_latlon(d["center_x"], d["center_y"], d["utm_zone"])
+        self.grid = None
+        km = domain_choice_for(d["domain_km"])
+        self.v_domain.set(domain_label(km))
         if d.get("start_date"):
             self.v_start.set(d["start_date"])
         if d.get("end_date"):
             self.v_end.set(d["end_date"])
-        # CLOUD.DAT på CALMET-gitteret lages bare når .mpv ligger i mappen over utmappen
-        self.v_out.set(os.path.join(os.path.dirname(os.path.abspath(fn)), "calmet_input"))
+        self.set_center(lat, lon, fit=True)
+        self.grid = g = d["grid"]
+        self.lbl_grid.configure(text=f"Gitter fra {os.path.basename(fn)}: {g['NX']} × {g['NY']} à {g['DGRIDKM']:g} km "
+                                     f"(UTM {g['IUTMZN']}). CLOUD.DAT lages på dette gitteret.")
         self._update_days()
-        self._redraw(fit=True)
-        self.log(f"Hentet fra {fn}. Utmappe satt til calmet_input ved siden av prosjektfilen, "
-                 "slik at CLOUD.DAT lages på CALMET-gitteret.")
+        self.log(f"Hentet gitter, sone og periode fra {fn}. Domene {d['domain_km']:g} km → valgt {km} km.")
+
+    def _clear_grid(self):
+        if self.grid is not None:
+            self.grid = None
+            self.lbl_grid.configure(text="")
+            self.log("Senteret er flyttet – CLOUD.DAT lages ikke lenger på gitteret fra kontrollfilen.")
+
+    def test_connection(self):
+        email = self.v_email.get().strip() or "calmeps-test@example.com"
+        self.btn_test.configure(state="disabled")
+        self.log("Tester forbindelsen til thredds.met.no …")
+
+        def work():
+            from .cli import check_opendap
+
+            ok, lines = check_opendap(email, self.v_out.get().strip() or None)
+            self.ui_q.put(("test", (ok, lines)))
+
+        threading.Thread(target=work, daemon=True).start()
 
     def make_job(self, forecast: bool):
         from .runner import Job
@@ -325,7 +352,8 @@ class App(ttk.Frame):
         cores = int(parse_number(self.v_cores.get() or "1"))
         job = Job(project=safe_name(self.v_project.get()), out_dir=self.v_out.get().strip(), center_x=x, center_y=y,
                   zone=zone, domain_km=float(self.domain_km()), start=self.v_start.get(), end=self.v_end.get(),
-                  email=self.v_email.get().strip(), cores=max(1, cores), forecast=forecast)
+                  email=self.v_email.get().strip(), cores=max(1, cores), forecast=forecast,
+                  grid=self.grid if (self.grid and int(self.grid["IUTMZN"]) == zone) else None)
         job.validate()
         return job
 
@@ -394,6 +422,13 @@ class App(ttk.Frame):
                     self.log(data)
                 elif kind == "progress":
                     self.pbar["value"] = data * 100
+                elif kind == "test":
+                    ok, lines = data
+                    self.btn_test.configure(state="normal")
+                    for line in lines:
+                        self.log(line)
+                    (messagebox.showinfo if ok else messagebox.showerror)(
+                        "Forbindelse", "\n".join(lines[-3:]))
                 elif kind == "done":
                     ok, msg = data
                     self.busy = False

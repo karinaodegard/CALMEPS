@@ -118,39 +118,62 @@ def safe_name(text: str) -> str:
     return t or "CALMEPS"
 
 
-def read_mpv(path: str) -> dict:
-    """Leser senter, sone, domene og periode fra en MacPuff View/mCALMET-prosjektfil (.mpv)."""
-    import json
+def _inp_values(text: str) -> dict:
+    """Alle «! NØKKEL = verdi !» i en CALMET/CALPUFF-kontrollfil (første forekomst gjelder)."""
+    vals: dict = {}
+    for m in re.finditer(r"!\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^!]*?)\s*!", text):
+        vals.setdefault(m.group(1).upper(), m.group(2).strip())
+    return vals
 
-    with open(path, "r", encoding="utf-8") as f:
-        d = json.load(f)
-    out: dict = {"project_name": d.get("project_name") or os.path.splitext(os.path.basename(path))[0]}
-    zone = d.get("utm_zone")
-    if zone not in (None, ""):
-        out["utm_zone"] = int(float(zone))
+
+def read_inp(path: str) -> dict:
+    """Leser gitter, sone og periode fra CALMET.inp eller CALPUFF.inp.
+
+    Returnerer project_name, utm_zone, center_x/center_y (m), domain_km (lengste side),
+    grid (NX, NY, XORIGKM, YORIGKM, DGRIDKM, IUTMZN) og start_date/end_date hvis de finnes.
+    """
+    with open(path, "r", encoding="latin-1") as f:
+        text = f.read()
+    v = _inp_values(text)
+
+    def num(key):
+        try:
+            return float(str(v[key]).replace(",", ".").split()[0])
+        except (KeyError, ValueError, IndexError):
+            return None
+
+    pmap = str(v.get("PMAP", "UTM")).strip("'\" ").upper()
+    if pmap and pmap != "UTM":
+        raise ValueError(f"Kartprojeksjonen i filen er {pmap}. CALMEPS støtter bare UTM.")
+    nx, ny, dg = num("NX"), num("NY"), num("DGRIDKM")
+    x0, y0, zone = num("XORIGKM"), num("YORIGKM"), num("IUTMZN")
+    if None in (nx, ny, dg, x0, y0, zone):
+        raise ValueError("Fant ikke NX, NY, DGRIDKM, XORIGKM, YORIGKM og IUTMZN i filen.")
+    hem = str(v.get("UTMHEM", "N")).strip("'\" ").upper()
+    if hem.startswith("S"):
+        raise ValueError("Filen bruker sørlig halvkule (UTMHEM = S).")
+    out: dict = {
+        "project_name": os.path.splitext(os.path.basename(path))[0],
+        "utm_zone": int(zone),
+        "center_x": (x0 + nx * dg / 2) * 1000.0,
+        "center_y": (y0 + ny * dg / 2) * 1000.0,
+        "domain_km": max(nx, ny) * dg,
+        "grid": {"NX": int(nx), "NY": int(ny), "XORIGKM": x0, "YORIGKM": y0, "DGRIDKM": dg,
+                 "IUTMZN": int(zone)},
+    }
     try:
-        out["lat"], out["lon"] = float(d["lat"]), float(d["lon"])
-    except (KeyError, TypeError, ValueError):
+        b = datetime(int(num("IBYR")), int(num("IBMO")), int(num("IBDY")))
+        out["start_date"] = b.date().isoformat()
+        if num("IEYR") is not None:
+            # Sluttdagen tas med (litt for mye MEPS-data skader ikke)
+            e = datetime(int(num("IEYR")), int(num("IEMO")), int(num("IEDY")))
+        elif num("IRLG") is not None:
+            e = b + timedelta(hours=int(num("IBHR") or 0) + int(num("IRLG")) - 1)
+        else:
+            e = b
+        out["end_date"] = e.date().isoformat()
+    except (TypeError, ValueError):
         pass
-    try:
-        cx, cy = float(d["center_x"]), float(d["center_y"])
-        if cx > 0 and cy > 0:
-            out["center_x"], out["center_y"] = cx, cy
-    except (KeyError, TypeError, ValueError):
-        pass
-    try:
-        dom = float(d.get("domain_km") or float(d["nx"]) * float(d["dgrid_km"]))
-        out["domain_km"] = dom
-    except (KeyError, TypeError, ValueError):
-        pass
-    for k in ("start_date", "end_date"):
-        if d.get(k):
-            try:
-                out[k] = parse_date(str(d[k])).date().isoformat()
-            except ValueError:
-                pass
-    if d.get("work_dir"):
-        out["work_dir"] = d["work_dir"]
     return out
 
 
