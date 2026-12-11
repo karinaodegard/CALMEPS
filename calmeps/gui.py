@@ -463,6 +463,8 @@ class App(ttk.Frame):
         if self.busy:
             self.cancel()
         self.save_settings()
+        if getattr(self.mapview, "map", None) is not None:
+            self.mapview.map.running = False
         self.master.destroy()
 
 

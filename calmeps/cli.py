@@ -144,9 +144,27 @@ def selftest_gui() -> int:
     job = app.make_job(False)
     assert job.zone == 32 and abs(job.center_x - 297630) < 2000, job
     app.mapview.update_idletasks()
+    _stop_map(app)
     root.destroy()
-    print("GUI OK")
+    print("GUI OK", flush=True)
+    _hard_exit(0)
     return 0
+
+
+def _stop_map(app):
+    m = getattr(app.mapview, "map", None)
+    if m is not None:
+        m.running = False
+
+
+def _hard_exit(code: int):
+    """Avslutt uten å rydde opp i tolken: tkintermapview lager bilder i bakgrunnstråder, og de kan
+    krasje (segfault) når Tk avsluttes under dem."""
+    import os
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 def selftest_net() -> int:
@@ -181,4 +199,5 @@ def entry() -> int:
     from .gui import main as gui_main
 
     gui_main()
+    _hard_exit(0)
     return 0
