@@ -126,6 +126,15 @@ def _inp_values(text: str) -> dict:
     return vals
 
 
+def parse_abtz(text) -> float:
+    """«UTC+0100» → 1.0, «UTC-0530» → -5.5. Ukjent format gir 1.0 (norsk normaltid)."""
+    m = re.search(r"([+-])\s*(\d{1,2}):?(\d{2})?", str(text))
+    if not m:
+        return 1.0
+    h = int(m.group(2)) + int(m.group(3) or 0) / 60.0
+    return -h if m.group(1) == "-" else h
+
+
 def read_inp(path: str) -> dict:
     """Leser gitter, sone og periode fra CALMET.inp eller CALPUFF.inp.
 
@@ -159,7 +168,7 @@ def read_inp(path: str) -> dict:
         "center_y": (y0 + ny * dg / 2) * 1000.0,
         "domain_km": max(nx, ny) * dg,
         "grid": {"NX": int(nx), "NY": int(ny), "XORIGKM": x0, "YORIGKM": y0, "DGRIDKM": dg,
-                 "IUTMZN": int(zone)},
+                 "IUTMZN": int(zone), "ABTZ": parse_abtz(v.get("ABTZ", "UTC+0100"))},
     }
     try:
         b = datetime(int(num("IBYR")), int(num("IBMO")), int(num("IBDY")))

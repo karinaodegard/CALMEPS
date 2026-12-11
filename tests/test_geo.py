@@ -81,7 +81,8 @@ def test_read_calmet_inp(tmp_path):
     assert d["project_name"] == "Leaparken" and d["utm_zone"] == 32
     assert abs(d["center_x"] - 298630.0) < 1e-6 and abs(d["center_y"] - 6698639.0) < 1e-6
     assert abs(d["domain_km"] - 8.0) < 1e-9
-    assert d["grid"] == {"NX": 30, "NY": 40, "XORIGKM": 295.63, "YORIGKM": 6694.639, "DGRIDKM": 0.2, "IUTMZN": 32}
+    assert d["grid"] == {"NX": 30, "NY": 40, "XORIGKM": 295.63, "YORIGKM": 6694.639, "DGRIDKM": 0.2, "IUTMZN": 32,
+                         "ABTZ": 1.0}
     assert d["start_date"] == "2026-11-30" and d["end_date"] == "2026-12-01"
     assert geo.domain_choice_for(d["domain_km"]) == 10
 
@@ -107,3 +108,10 @@ def test_merge_cloud(tmp_path):
     out = geo.merge_cloud_files(str(tmp_path))
     assert open(out).read() == "a\nb\n"
     assert geo.merge_cloud_files(str(tmp_path)) == out and open(out).read() == "a\nb\n"
+
+
+def test_parse_abtz():
+    assert geo.parse_abtz("UTC+0100") == 1.0
+    assert geo.parse_abtz("UTC-0530") == -5.5
+    assert geo.parse_abtz("UTC+0000") == 0.0
+    assert geo.parse_abtz("tull") == 1.0

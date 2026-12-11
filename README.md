@@ -37,6 +37,13 @@ Den trenger X11 eller XWayland (standard i Fedora). Hvis vinduet ikke åpnes, in
 5. **Start historisk uttrekk** henter fra arkivet. **Prognose** henter nyeste varsel.
 6. **QA-figur** lager månedsmidler fra QA-filen (krever hele måneder med data).
 
+Perioden kan ikke slutte etter dagens dato: arkivet har ingen data for framtidige dager, og de
+ville blitt fylt med kopier av forrige dag. Mangler en dag i arkivet, fylles den med forrige dag,
+og det står i loggen.
+
+Stabilitetsklassene (Pasquill-Gifford) i QA-filen bruker solhøyden i QA-punktet. Lav sol gir
+svak innstråling, og det regnes som natt når sola er under horisonten.
+
 Valgene huskes til neste gang.
 
 ### UTM-sone
@@ -51,7 +58,16 @@ under 15° Ø → 33, ellers 35). Velg sonen manuelt hvis CALMET-prosjektet bruk
 UTM-sonen og perioden. Senteret settes midt i gitteret, og domenet settes til det minste valget
 som dekker gitteret. `CLOUD.DAT` lages da også direkte på CALMET-gitteret (MCLOUD=2), og
 `ALL_CLOUD.DAT` samler alle månedene. Flytter du senteret etterpå, lages ingen CLOUD.DAT.
-Bare UTM-projeksjon (PMAP = UTM) støttes.
+Bare UTM-projeksjon (PMAP = UTM) støttes. Tidssonen (ABTZ) leses også, slik at tidene i
+CLOUD.DAT blir riktige for CALMET-kjøringen (se under).
+
+### Tid i 3D.DAT og CLOUD.DAT
+
+3D.DAT skrives i UTC, og CALMET regner selv om til lokal standardtid (ABTZ). CLOUD.DAT leses
+derimot i lokal standardtid: CALMET leter etter posten som har samme sluttid som tidssteget
+(subrutinen RDCLDN i CALMET). Hver post i CLOUD.DAT gjelder derfor timen som slutter ved
+MEPS-tidspunktet, regnet om til lokal tid. For norsk normaltid (UTC+0100) er tidene de samme
+som i tidligere versjoner.
 
 ### Hvis ingen dager blir hentet
 

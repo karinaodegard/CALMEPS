@@ -56,3 +56,14 @@ def test_runner_without_grid_makes_no_cloud(tmp_path):
     r = Runner(_job(tmp_path, end="2026-11-30"), log=lambda m: None, worker_fn=fake_worker)
     ok, _ = r.run()
     assert ok and not (tmp_path / "ut" / "ALL_CLOUD.DAT").exists()
+
+
+def test_future_end_date_rejected(tmp_path):
+    import datetime as dt
+
+    import pytest
+
+    tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+    with pytest.raises(ValueError, match="framtiden"):
+        _job(tmp_path, start="2026-11-01", end=tomorrow).validate()
+    _job(tmp_path, start="2026-11-01", end=dt.date.today().isoformat()).validate()

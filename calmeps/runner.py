@@ -46,6 +46,12 @@ class Job:
             s, e = parse_date(self.start), parse_date(self.end)
             if e < s:
                 raise ValueError("Sluttdato er før startdato.")
+            from datetime import date
+
+            if e.date() > date.today():
+                raise ValueError(f"Sluttdatoen {e.date().isoformat()} er i framtiden. Arkivet har bare data til og med "
+                                 "i dag, og dager uten data ville blitt fylt med kopier av forrige dag. "
+                                 "Bruk «Prognose» for varsel.")
 
 
 class Runner:
