@@ -84,9 +84,11 @@ jobs:
           import sys
           lines = open(sys.argv[1]).read().splitlines()
           assert lines[0].startswith("3D.DAT"), lines[0]
-          n = sum(1 for l in lines if l[:4].isdigit() and len(l.split()) >= 4)
+          import hashlib
           print(f"{len(lines)} linjer i 3D.DAT")
           assert len(lines) > 1000
+          # Samme innhold på alle plattformer (uavhengig av linjeskift)
+          print("SHA-256 (normalisert):", hashlib.sha256("\n".join(lines).encode()).hexdigest())
           PY
           ls "$OUT"/QA_Data_E2E.xlsx
       - name: Pakk
