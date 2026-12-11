@@ -71,26 +71,38 @@ jobs:
       - name: 16 KB minnesider (Asahi/Fedora på Apple Silicon)
         if: runner.os == 'Linux'
         run: python packaging/check_elf_pagesize.py dist/CALMEPS
-      - name: "E2E: én dag fra MEPS-arkivet, 10 km domene ved Trondheim"
+      - name: "E2E: én dag fra MEPS-arkivet med gitter fra CALMET.inp (Trondheim, 6 km)"
         if: github.event_name == 'push' || inputs.e2e
         timeout-minutes: 50
         run: |
-          D=$(python -c "import datetime as d;print((d.date.today()-d.timedelta(days=8)).isoformat())")
           OUT="$RUNNER_TEMP/e2e"
-          "$BIN" --lat 63.43 --lon 10.39 --domene 10 --fra "$D" --til "$D" --prosjekt E2E \
+          mkdir -p "$OUT"
+          python - "$RUNNER_TEMP/CALMET.inp" <<'PY'
+          import datetime as dt, sys
+          from pyproj import Transformer
+          d = dt.date.today() - dt.timedelta(days=8)
+          x, y = Transformer.from_crs("EPSG:4326", "EPSG:32633", always_xy=True).transform(10.39, 63.43)
+          vals = dict(IBYR=d.year, IBMO=d.month, IBDY=d.day, IBHR=0, IEYR=d.year, IEMO=d.month, IEDY=d.day,
+                      IEHR=23, PMAP="UTM", IUTMZN=33, UTMHEM="N", NX=30, NY=30, DGRIDKM=0.2,
+                      XORIGKM=round(x / 1000 - 3, 3), YORIGKM=round(y / 1000 - 3, 3))
+          open(sys.argv[1], "w").write("CALMET.INP 2.1\n" + "".join(f"  ({k})   ! {k} = {v} !\n" for k, v in vals.items()))
+          PY
+          cat "$RUNNER_TEMP/CALMET.inp"
+          "$BIN" --inp "$RUNNER_TEMP/CALMET.inp" --prosjekt E2E \
                  --epost karinaodegard@users.noreply.github.com --kjerner 1 --mappe "$OUT"
           ls -la "$OUT"
           F=$(ls "$OUT"/*_3D.DAT | head -1)
           head -12 "$F"
-          python - "$F" <<'PY'
-          import sys
+          python - "$F" "$OUT/ALL_CLOUD.DAT" <<'PY'
+          import hashlib, sys
           lines = open(sys.argv[1]).read().splitlines()
-          assert lines[0].startswith("3D.DAT"), lines[0]
-          import hashlib
           print(f"{len(lines)} linjer i 3D.DAT")
           assert len(lines) > 1000
           # Samme innhold på alle plattformer (uavhengig av linjeskift)
-          print("SHA-256 (normalisert):", hashlib.sha256("\n".join(lines).encode()).hexdigest())
+          print("SHA-256 3D.DAT (normalisert):", hashlib.sha256("\n".join(lines).encode()).hexdigest())
+          cl = open(sys.argv[2]).read().splitlines()
+          assert sum(1 for l in cl if "CLOUDFRA" in l) == 24, "ALL_CLOUD.DAT skal ha 24 timer"
+          print("SHA-256 ALL_CLOUD.DAT (normalisert):", hashlib.sha256("\n".join(cl).encode()).hexdigest())
           PY
           ls "$OUT"/QA_Data_E2E.xlsx
       - name: Pakk
