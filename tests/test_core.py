@@ -92,4 +92,35 @@ def test_cloud_times_follow_abtz(tmp_path):
 
 def test_version_in_3d_header():
     src = open(core.__file__, encoding="utf-8").read()
-    assert "V1.4.5" not in src and core.VERSION == "2.0.0"
+    assert "V1.4.5" not in src and core.VERSION.startswith("2.")
+
+
+def test_check_dap_status_handling(monkeypatch):
+    import pytest
+
+    calls = []
+    answers = []
+    monkeypatch.setattr(core, "probe_dap", lambda url: (calls.append(url), answers.pop(0))[1])
+    slept = []
+    # 404: hoppes over med en gang (ingen venting)
+    answers[:] = [(404, None)]
+    with pytest.raises(FileNotFoundError, match="404"):
+        core.check_dap("https://x/a.ncml", sleep=slept.append)
+    assert slept == []
+    # 503, 429 (Retry-After 90), så 200: venter og fortsetter
+    answers[:] = [(503, None), (429, "90"), (200, None)]
+    core.check_dap("https://x/a.ncml", waits=(20, 60), sleep=slept.append)
+    assert slept == [20, 90]
+    # Fortsatt travel etter alle forsøk: feil med HTTP-kode
+    slept.clear()
+    answers[:] = [(503, None), (503, None), (503, None)]
+    with pytest.raises(ConnectionError, match="503"):
+        core.check_dap("https://x/a.ncml", waits=(1, 2), sleep=slept.append)
+    assert slept == [1, 2]
+    # Ingen svar (tidsavbrudd): netCDF får prøve som før
+    answers[:] = [(None, None)]
+    core.check_dap("https://x/a.ncml", sleep=slept.append)
+    # 403: avvist
+    answers[:] = [(403, None)]
+    with pytest.raises(ConnectionError, match="403"):
+        core.check_dap("https://x/a.ncml")

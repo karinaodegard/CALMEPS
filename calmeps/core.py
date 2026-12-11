@@ -1,7 +1,7 @@
 # ==================================================================================
 # CALMEPS – uttrekk av MEPS-data (MET Norway) til CALMET 3D.DAT og CLOUD.DAT
 # ==================================================================================
-# Versjon 2.0.0
+# Versjon 2.0.1
 #
 # Henter MEPS 2,5 km fra MET Norways THREDDS-arkiv (OPeNDAP) for et kvadratisk område
 # rundt et senterpunkt, interpolerer til faste høyder og skriver:
@@ -24,7 +24,7 @@ import pandas as pd
 import xarray as xr
 from pyproj import Transformer
 
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 
 
 def solar_elevation(dt_utc, lat, lon):
@@ -367,8 +367,61 @@ def _load_meta(ds_sub):
             meta = meta.assign_coords({c: ds_sub.coords[c]})
     return meta.isel(time=0, missing_dims='ignore').load()
 
+# --- Sjekk av filen på THREDDS før åpning (HTTP-status) ---
+_NET = {"ua": f"CALMEPS/{VERSION}", "log": None}
+_BUSY = (429, 500, 502, 503, 504)
+_WAITS = (20, 60, 120, 240)
+
+
+def _net_log(msg):
+    fn = _NET.get("log")
+    if fn:
+        try:
+            fn(msg)
+        except Exception:
+            pass
+
+
+def probe_dap(url):
+    """HTTP-status for <url>.das, eller None hvis serveren ikke svarte (tidsavbrudd o.l.)."""
+    try:
+        import requests
+        r = requests.get(url + ".das", headers={"User-Agent": _NET["ua"]}, timeout=(15, 120))
+        return r.status_code, r.headers.get("Retry-After")
+    except Exception:
+        return None, None
+
+
+def check_dap(url, waits=_WAITS, sleep=time.sleep):
+    """Sjekker at filen finnes før netCDF åpner den.
+
+    netCDF-biblioteket gir bare «NetCDF: I/O failure» både når filen mangler (404) og når MET
+    avviser eller struper forespørselen (429/503). Her skilles tilfellene: manglende filer hoppes
+    over med en gang, og ved travel server ventes det og prøves på nytt. Svarer ikke serveren,
+    prøver netCDF som før.
+    """
+    name = url.rsplit("/", 1)[-1]
+    for i in range(len(waits) + 1):
+        code, retry_after = probe_dap(url)
+        if code is None or code == 200:
+            return
+        if code == 404:
+            raise FileNotFoundError(f"{name} finnes ikke på THREDDS (HTTP 404)")
+        if code in _BUSY and i < len(waits):
+            wait = waits[i]
+            try:
+                wait = max(wait, min(300, int(retry_after)))
+            except (TypeError, ValueError):
+                pass
+            _net_log(f"  MET svarer travelt (HTTP {code}) for {name} – venter {wait} s og prøver igjen")
+            sleep(wait)
+            continue
+        raise ConnectionError(f"THREDDS svarte HTTP {code} for {name}")
+
+
 # Hjelpefunksjon for å laste ned robust med fast netcdf4-motor
 def open_met_dataset(url):
+    check_dap(url)
     max_retries = 3
     for attempt in range(max_retries):
         try:
@@ -401,6 +454,7 @@ def setup_dods_conf(out_dir, email):
     proxy satt i operativsystemet (Windows/macOS) kopieres dit.
     """
     ua = f"CALMEPS/{VERSION} ({email})"
+    _NET["ua"] = ua
     conf_path = os.path.join(out_dir, ".dodsrc")
     try:
         with open(conf_path, "w") as f:
@@ -451,6 +505,7 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
         def log_local(msg):
             with open(log_file, "a") as f: f.write(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}\n")
             if q_out: q_out.put(('log', msg))
+        _NET["log"] = log_local
         
         log_local(f"Process started for chunk {chunk_idx}: {start_m} to {end_m}")
         
@@ -860,6 +915,7 @@ def worker_process_forecast(p_name, zone, cx, cy, out_dir, domain_size, user_ema
         def log_local(msg):
             with open(log_file, "a") as f: f.write(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}\n")
             if q_out: q_out.put(('log', msg))
+        _NET["log"] = log_local
             
         log_local("Starter søk etter nyeste varsel på THREDDS...")
         

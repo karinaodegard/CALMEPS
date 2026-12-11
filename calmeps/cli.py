@@ -91,25 +91,34 @@ def check_opendap(email: str, out_dir: str | None = None) -> tuple[bool, list[st
         d = date.today() - timedelta(days=back)
         urls.append(f"https://thredds.met.no/thredds/dodsC/meps25epsarchive/{d:%Y/%m/%d}/"
                     f"meps_det_ml_{d:%Y%m%d}T00Z.ncml")
-    try:
-        import requests
+    import time
 
-        r = requests.get(urls[0] + ".dds", timeout=30, headers={"User-Agent": f"CALMEPS/{__version__} ({email})"})
-        lines.append(f"HTTPS (requests): {r.status_code} {r.reason}")
-    except Exception as exc:  # noqa: BLE001
-        lines.append(f"HTTPS (requests) FEILET: {type(exc).__name__}: {exc}")
+    import xarray as xr
+
     errors = []
     for url in urls:
+        name = url.rsplit('/', 1)[-1]
+        t0 = time.time()
+        code, _ = core.probe_dap(url)
+        dt = time.time() - t0
+        lines.append(f"HTTPS {name}.das: " + (f"HTTP {code} ({dt:.0f} s)" if code else f"ingen svar etter {dt:.0f} s"))
+        if code not in (None, 200):
+            errors.append(f"{name}: HTTP {code}")
+            continue
         try:
-            ds = core.open_met_dataset(url)
+            ds = xr.open_dataset(url, engine="netcdf4", chunks=None)
             v = ds["air_temperature_ml"].isel(time=0, hybrid=-1, y=slice(500, 502), x=slice(400, 402)).values
             ds.close()
-            lines.append(f"OPeNDAP OK: {url.rsplit('/', 1)[-1]} (T = {float(v.ravel()[0]) - 273.15:.1f} °C)")
+            lines.append(f"OPeNDAP OK: {name} (T = {float(v.ravel()[0]) - 273.15:.1f} °C)")
             return True, lines
         except Exception as exc:  # noqa: BLE001
-            errors.append(f"{url.rsplit('/', 1)[-1]}: {type(exc).__name__}: {exc}")
+            errors.append(f"{name}: {type(exc).__name__}: {exc}")
     lines += [f"OPeNDAP FEIL: {e}" for e in errors[:3]]
-    lines.append("Forbindelsen til MET virker ikke fra netCDF-biblioteket.")
+    if any("HTTP 4" in e or "HTTP 5" in e for e in errors):
+        lines.append("THREDDS avviser eller er overbelastet akkurat nå. Prøv igjen om litt, og kjør "
+                     "bare ett uttrekk om gangen fra samme nettverk.")
+    else:
+        lines.append("Forbindelsen til MET virker ikke fra netCDF-biblioteket.")
     return False, lines
 
 
