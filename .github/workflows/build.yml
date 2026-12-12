@@ -6,6 +6,10 @@ on:
         description: "Ende-til-ende: hent én dag fra MEPS-arkivet med den ferdige appen"
         type: boolean
         default: true
+      nett:
+        description: "Selvtest mot thredds.met.no (slå av når MET er nede)"
+        type: boolean
+        default: true
       publiser:
         description: "Lag release (tag v<versjon> fra calmeps/__init__.py)"
         type: boolean
@@ -71,6 +75,8 @@ jobs:
             dist/CALMEPS/CALMEPS.exe --selftest-gui; echo "CALMEPS.exe avsluttet med kode $?"
           fi
       - name: Selvtest OPeNDAP (thredds.met.no, netcdf4 og pydap)
+        if: github.event_name == 'push' || inputs.nett
+        timeout-minutes: 15
         run: |
           "$BIN" --selftest-net | tee net.txt
           grep -q "OK med netcdf4" net.txt
