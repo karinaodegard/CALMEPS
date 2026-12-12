@@ -66,6 +66,10 @@ jobs:
       - name: Selvtest GUI
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$BIN" --selftest-gui; else "$BIN" --selftest-gui; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Vindusversjonen (uten konsoll) skal også avslutte uten feil
+            dist/CALMEPS/CALMEPS.exe --selftest-gui; echo "CALMEPS.exe avsluttet med kode $?"
+          fi
       - name: Selvtest OPeNDAP (thredds.met.no, netcdf4 og pydap)
         run: |
           "$BIN" --selftest-net | tee net.txt
