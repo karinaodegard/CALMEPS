@@ -44,12 +44,14 @@ og det står i loggen.
 Stabilitetsklassene (Pasquill-Gifford) i QA-filen bruker solhøyden i QA-punktet. Lav sol gir
 svak innstråling, og det regnes som natt når sola er under horisonten.
 
-Valgene huskes til neste gang.
+Valgene huskes til neste gang. **Lag også Lakes CALPUFF View-format** er på som standard: da
+legges 3D.DAT-filene fra kjøringen også i Lakes-format i `CALMET_READY_3D_Lakes/` i utmappen.
+På kommandolinjen slås dette av med `--ikke-lakes`.
 
 ### UTM-sone
 
 Sonen må angis, fordi koordinatene i 3D.DAT og vindretningene skrives i UTM og må stemme med
-CALMET-prosjektet. **Automatisk** bruker samme regel som MacPuff View og mCALMET (under 9° Ø → 32,
+CALMET-prosjektet. **Automatisk** bruker samme regel som mCALMET (under 9° Ø → 32,
 under 15° Ø → 33, ellers 35). Velg sonen manuelt hvis CALMET-prosjektet bruker en annen.
 
 ### Fra CALMET.inp eller CALPUFF.inp
@@ -84,6 +86,7 @@ OPeNDAP via netCDF-biblioteket) og viser feilmeldingen. Når en dag mangler, st�
 | `MEPS_<fra>-<til>_<prosjekt>_<nr>_3D.DAT` | CALMET 3D.DAT, én fil per måned |
 | `MEPS_..._CLOUD.DAT`, `ALL_CLOUD.DAT` | Gridded skydekke (MCLOUD=2) på CALMET-gitteret. Bare når gitteret er hentet fra CALMET.inp/CALPUFF.inp |
 | `QA_Data_<prosjekt>.xlsx` | Timeserie i MEPS-punktet nærmest senteret |
+| `CALMET_READY_3D_Lakes/` | Lakes CALPUFF View-format (standard): `MEPS_..._Lakes.DAT` (3D.DAT 2.1 med CRLF), CLOUD.DAT-filene og `<prosjekt>_Samlet_CLOUD.DAT` |
 | `MEPS_..._snowmap.npy`, `..._snowmap_grid.npz` | Snødekke per MEPS-celle (brukes av GEO.DAT-generering) |
 | `MEPS_..._<nr>.log` | Logg per måned |
 

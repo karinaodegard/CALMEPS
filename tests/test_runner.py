@@ -7,7 +7,8 @@ from calmeps.runner import Job, Runner
 
 def _job(tmp_path, **kw):
     d = dict(project="Test prosjekt", out_dir=str(tmp_path / "ut"), center_x=297630.0, center_y=6697639.0,
-             zone=32, domain_km=15.0, start="2026-11-29", end="2026-12-02", email="a@b.no", cores=2)
+             zone=32, domain_km=15.0, start="2026-11-29", end="2026-12-02", email="a@b.no", cores=2,
+             lakes=False)
     d.update(kw)
     return Job(**d)
 
@@ -67,3 +68,34 @@ def test_future_end_date_rejected(tmp_path):
     with pytest.raises(ValueError, match="framtiden"):
         _job(tmp_path, start="2026-11-01", end=tomorrow).validate()
     _job(tmp_path, start="2026-11-01", end=dt.date.today().isoformat()).validate()
+
+
+def test_lakes_export_after_run(tmp_path, monkeypatch):
+    from fakes import fake_worker
+
+    import calmeps.lakes as lakes
+
+    def fake_convert(src, dst):
+        with open(src) as f, open(dst, "w", newline="\r\n") as g:
+            g.write("LAKES " + f.read())
+
+    monkeypatch.setattr(lakes, "convert_file", fake_convert)
+    # en gammel 3D.DAT i mappen fra før skal ikke tas med
+    out = tmp_path / "ut"
+    out.mkdir()
+    old = out / "MEPS_20250101-20250101_Gammel_01_3D.DAT"
+    old.write_text("gammel\n")
+    os.utime(old, (1_600_000_000, 1_600_000_000))
+    grid = {"NX": 30, "NY": 30, "XORIGKM": 295.63, "YORIGKM": 6694.639, "DGRIDKM": 0.2, "IUTMZN": 32}
+    r = Runner(_job(tmp_path, grid=grid, lakes=True), log=lambda m: None, worker_fn=fake_worker)
+    ok, _ = r.run()
+    assert ok and r.lakes_dir == str(out / "CALMET_READY_3D_Lakes")
+    names = sorted(os.listdir(r.lakes_dir))
+    assert names == ["MEPS_20261129-20261130_Test_prosjekt_01_CLOUD.DAT",
+                     "MEPS_20261129-20261130_Test_prosjekt_01_Lakes.DAT",
+                     "MEPS_20261201-20261202_Test_prosjekt_02_CLOUD.DAT",
+                     "MEPS_20261201-20261202_Test_prosjekt_02_Lakes.DAT",
+                     "Test_prosjekt_Samlet_CLOUD.DAT"]
+    lk = open(os.path.join(r.lakes_dir, names[1]), "rb").read()
+    assert lk.startswith(b"LAKES 3D.DAT") and b"\r\n" in lk
+    assert open(os.path.join(r.lakes_dir, names[-1])).read() == "CLOUD 1 30\nCLOUD 2 30\n"

@@ -16,7 +16,7 @@ MEPS_DX_KM = 2.5
 
 
 def utm_zone_norway(lon: float) -> int:
-    """Samme regel som MacPuff View og mCALMET: under 9° Ø → 32, under 15° Ø → 33, ellers 35.
+    """Samme regel som i mCALMET: under 9° Ø → 32, under 15° Ø → 33, ellers 35.
 
     Sonen må være den samme som CALMET-prosjektet bruker. Bruk overstyring hvis prosjektet
     har en annen sone.
@@ -98,7 +98,7 @@ def month_chunks(start: datetime, end: datetime) -> list[tuple[list[datetime], i
 
 
 def merge_cloud_files(out_dir: str) -> str | None:
-    """Slår sammen *_CLOUD.DAT til ALL_CLOUD.DAT (som i MacPuff View)."""
+    """Slår sammen *_CLOUD.DAT til ALL_CLOUD.DAT."""
     all_cloud = os.path.join(out_dir, "ALL_CLOUD.DAT")
     files = sorted(glob.glob(os.path.join(out_dir, "*_CLOUD.DAT")))
     if all_cloud in files:

@@ -32,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mappe", help="utmappe")
     p.add_argument("--kjerner", type=int, default=4)
     p.add_argument("--prognose", action="store_true", help="hent nyeste varsel i stedet for arkivet")
+    p.add_argument("--ikke-lakes", action="store_true",
+                   help="ikke lag Lakes CALPUFF View-format (CALMET_READY_3D_Lakes/)")
     p.add_argument("--selftest", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--selftest-gui", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--selftest-net", action="store_true", help=argparse.SUPPRESS)
@@ -65,7 +67,7 @@ def job_from_args(a):
     return Job(project=a.prosjekt or d.get("project_name") or "CALMEPS", out_dir=a.mappe, center_x=float(cx),
                center_y=float(cy), zone=int(zone), domain_km=float(dom), start=a.fra or d.get("start_date", ""),
                end=a.til or d.get("end_date", ""), email=a.epost or "", cores=a.kjerner, forecast=a.prognose,
-               grid=grid)
+               grid=grid, lakes=not a.ikke_lakes)
 
 
 def check_opendap(email: str, out_dir: str | None = None) -> tuple[bool, list[str]]:
@@ -181,8 +183,12 @@ def _hard_exit(code: int):
     krasje (segfault) når Tk avsluttes under dem."""
     import os
 
-    sys.stdout.flush()
-    sys.stderr.flush()
+    for stream in (sys.stdout, sys.stderr):  # er None i Windows-programmet uten konsoll
+        try:
+            if stream is not None:
+                stream.flush()
+        except Exception:  # noqa: BLE001
+            pass
     os._exit(code)
 
 

@@ -79,3 +79,11 @@ def test_inp_import_and_grid(app, tmp_path):
     assert abs(job.center_x - 298630) < 1 and abs(job.center_y - 6698639) < 1
     app.set_center(60.0, 5.0)  # flytter senteret -> gitteret gjelder ikke lenger
     assert app.make_job(False).grid is None
+
+
+def test_lakes_default_on(app):
+    app.v_email.set("a@b.no")
+    app.set_center(60.365, 5.348)
+    assert app.make_job(False).lakes is True
+    app.v_lakes.set(False)
+    assert app.make_job(False).lakes is False

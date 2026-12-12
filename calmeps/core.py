@@ -1,7 +1,7 @@
 # ==================================================================================
 # CALMEPS – uttrekk av MEPS-data (MET Norway) til CALMET 3D.DAT og CLOUD.DAT
 # ==================================================================================
-# Versjon 2.0.2
+# Versjon 2.1.0
 #
 # Henter MEPS 2,5 km fra MET Norways THREDDS-arkiv (OPeNDAP) for et kvadratisk område
 # rundt et senterpunkt, interpolerer til faste høyder og skriver:
@@ -24,7 +24,7 @@ import pandas as pd
 import xarray as xr
 from pyproj import Transformer
 
-VERSION = "2.0.2"
+VERSION = "2.1.0"
 
 
 def solar_elevation(dt_utc, lat, lon):

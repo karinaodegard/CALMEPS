@@ -108,6 +108,22 @@ jobs:
           print("SHA-256 ALL_CLOUD.DAT (normalisert):", hashlib.sha256("\n".join(cl).encode()).hexdigest())
           PY
           ls "$OUT"/QA_Data_E2E.xlsx
+          ls -la "$OUT/CALMET_READY_3D_Lakes"
+          python - "$OUT" <<'PY'
+          import glob, os, sys
+          out = sys.argv[1]
+          src = sorted(glob.glob(os.path.join(out, "MEPS_*_3D.DAT")))
+          for f in src:
+              lk = os.path.join(out, "CALMET_READY_3D_Lakes", os.path.basename(f).replace("_3D.DAT", "_Lakes.DAT"))
+              a = open(f, "rb").read().splitlines()
+              b = open(lk, "rb").read()
+              assert b.startswith(b"3D.DAT          2.1"), b[:40]
+              assert b.count(b"\r\n") == len(a), (b.count(b"\r\n"), len(a))
+              print(f"Lakes OK: {os.path.basename(lk)} ({len(a)} linjer, CRLF)")
+          sam = open(os.path.join(out, "CALMET_READY_3D_Lakes", "E2E_Samlet_CLOUD.DAT")).read()
+          assert sam == open(os.path.join(out, "ALL_CLOUD.DAT")).read()
+          print("Samlet_CLOUD.DAT = ALL_CLOUD.DAT")
+          PY
       - name: Pakk
         run: |
           mkdir -p ut

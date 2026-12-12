@@ -57,6 +57,7 @@ class App(ttk.Frame):
         ncpu = os.cpu_count() or 2
         self.v_cores = tk.StringVar(value=str(self.cfg.get("cores", min(4, ncpu))))
         self.v_out = tk.StringVar(value=self.cfg.get("out_dir", str(settings.default_out_dir())))
+        self.v_lakes = tk.BooleanVar(value=bool(self.cfg.get("lakes", True)))
         self.v_status = tk.StringVar(value="Velg senter i kartet.")
         self.v_info = tk.StringVar()
         self.v_days = tk.StringVar()
@@ -162,6 +163,9 @@ class App(ttk.Frame):
                                        width=6), ttk.Label(frm, text="én per måned", foreground="#666"))
         row("Lagre i:", ttk.Entry(frm, textvariable=self.v_out, width=24),
             ttk.Button(frm, text="…", width=3, command=self.browse))
+        ttk.Checkbutton(frm, text="Lag også Lakes CALPUFF View-format", variable=self.v_lakes).grid(
+            row=r, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        r += 1
 
         btns = ttk.Frame(left)
         btns.pack(fill="x", pady=(10, 0))
@@ -353,7 +357,8 @@ class App(ttk.Frame):
         job = Job(project=safe_name(self.v_project.get()), out_dir=self.v_out.get().strip(), center_x=x, center_y=y,
                   zone=zone, domain_km=float(self.domain_km()), start=self.v_start.get(), end=self.v_end.get(),
                   email=self.v_email.get().strip(), cores=max(1, cores), forecast=forecast,
-                  grid=self.grid if (self.grid and int(self.grid["IUTMZN"]) == zone) else None)
+                  grid=self.grid if (self.grid and int(self.grid["IUTMZN"]) == zone) else None,
+                  lakes=bool(self.v_lakes.get()))
         job.validate()
         return job
 
@@ -451,7 +456,7 @@ class App(ttk.Frame):
         d = dict(self.cfg)
         d.update(project=self.v_project.get(), zone_mode=self.v_zone.get(), domain_km=self.domain_km(),
                  start=self.v_start.get(), end=self.v_end.get(), email=self.v_email.get().strip(),
-                 cores=self.v_cores.get(), out_dir=self.v_out.get())
+                 cores=self.v_cores.get(), out_dir=self.v_out.get(), lakes=bool(self.v_lakes.get()))
         if self.center:
             d.update(lat=self.center[0], lon=self.center[1])
         settings.save(d)

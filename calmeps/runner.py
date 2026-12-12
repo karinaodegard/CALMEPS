@@ -30,6 +30,7 @@ class Job:
     cores: int = 4
     forecast: bool = False
     grid: dict | None = None  # CALMET-gitteret (fra CALMET.inp/CALPUFF.inp) for gridded CLOUD.DAT
+    lakes: bool = True  # lag også Lakes CALPUFF View-format i CALMET_READY_3D_Lakes/
 
     def validate(self) -> None:
         if "@" not in self.email or "." not in self.email.split("@")[-1]:
@@ -64,6 +65,8 @@ class Runner:
         self.forecast_fn = forecast_fn or core.worker_process_forecast
         self.result: tuple[bool, str] | None = None
         self.qa_file: str | None = None
+        self.lakes_dir: str | None = None
+        self._t0 = 0.0
         self._pool = None
         self._cancelled = False
 
@@ -98,6 +101,9 @@ class Runner:
             return self.result
         os.makedirs(j.out_dir, exist_ok=True)
         name = safe_name(j.project)
+        import time
+
+        self._t0 = time.time() - 2
         if j.forecast:
             return self._run_forecast(name)
         chunks = month_chunks(parse_date(j.start), parse_date(j.end))
@@ -147,6 +153,7 @@ class Runner:
         if merged:
             self.log(f"Samlet sky-fil: {merged}")
         n_ok = sum(1 for r in results if "complete" in str(r))
+        self._export_lakes(name)
         self.progress(1.0)
         self.result = (n_ok == len(chunks), f"CALMEPS ferdig: {n_ok} av {len(chunks)} måned(er) OK.")
         return self.result
@@ -171,9 +178,27 @@ class Runner:
         res = str(out[0]) if out else "Prognose feilet."
         self.log(res)
         self._save_qa(rows, meta, name + "_PROGNOSE")
+        self._export_lakes(name)
         self.progress(1.0)
         self.result = ("fullført" in res or "complete" in res, res)
         return self.result
+
+    def _export_lakes(self, name: str):
+        """Lakes CALPUFF View-format av 3D.DAT-filene fra denne kjøringen."""
+        if not self.job.lakes:
+            return
+        import glob
+
+        files = [f for f in glob.glob(os.path.join(self.job.out_dir, "MEPS_*_3D.DAT"))
+                 if os.path.getmtime(f) >= self._t0]
+        try:
+            from .lakes import export_lakes
+
+            self.lakes_dir = export_lakes(files, self.job.out_dir, name, log=self.log)
+            if self.lakes_dir:
+                self.log(f"Lakes CALPUFF View-filer: {self.lakes_dir}")
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Feil ved Lakes-konvertering: {exc}")
 
     def cancel(self):
         self._cancelled = True

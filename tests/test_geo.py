@@ -6,7 +6,7 @@ import pytest
 from calmeps import geo
 
 
-def test_zone_rule_matches_macpuff():
+def test_zone_rule():
     assert geo.utm_zone_norway(5.3) == 32
     assert geo.utm_zone_norway(10.7) == 33
     assert geo.utm_zone_norway(18.9) == 35
