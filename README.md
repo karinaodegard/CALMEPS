@@ -51,8 +51,8 @@ På kommandolinjen slås dette av med `--ikke-lakes`.
 ### UTM-sone
 
 Sonen må angis, fordi koordinatene i 3D.DAT og vindretningene skrives i UTM og må stemme med
-CALMET-prosjektet. **Automatisk** bruker samme regel som mCALMET (under 9° Ø → 32,
-under 15° Ø → 33, ellers 35). Velg sonen manuelt hvis CALMET-prosjektet bruker en annen.
+CALMET-prosjektet. **Automatisk** bruker følgende regel: under 9° Ø → 32,
+under 15° Ø → 33, ellers 35. Velg sonen manuelt hvis CALMET-prosjektet bruker en annen.
 
 ### Fra CALMET.inp eller CALPUFF.inp
 
