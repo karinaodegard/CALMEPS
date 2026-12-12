@@ -7,6 +7,7 @@ import queue
 import threading
 import tkinter as tk
 from datetime import datetime
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from . import __version__, settings
@@ -473,6 +474,19 @@ class App(ttk.Frame):
         self.master.destroy()
 
 
+def set_window_icon(root: tk.Tk) -> bool:
+    """Ikon i tittellinjen og oppgavelinjen (Windows og Linux). På Mac brukes ikonet i .app-pakken."""
+    if root.tk.call("tk", "windowingsystem") == "aqua":
+        return False
+    path = Path(__file__).resolve().parent / "assets" / "calmeps.png"
+    try:
+        root._calmeps_icon = tk.PhotoImage(file=str(path))  # behold referansen
+        root.iconphoto(True, root._calmeps_icon)
+        return True
+    except (tk.TclError, OSError):
+        return False
+
+
 def main():
     root = tk.Tk()
     try:
@@ -480,5 +494,6 @@ def main():
                                   ttk.Style(root).theme_use())
     except tk.TclError:
         pass
+    set_window_icon(root)
     App(root)
     root.mainloop()

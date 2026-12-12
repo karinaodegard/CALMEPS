@@ -155,10 +155,14 @@ def selftest() -> int:
 def selftest_gui() -> int:
     import tkinter as tk
 
-    from .gui import App
+    from .gui import App, set_window_icon
 
     root = tk.Tk()
     root.withdraw()
+    ikon = set_window_icon(root)
+    print("Vindusikon:", "OK" if ikon else "ikke brukt (macOS bruker ikonet i .app)", flush=True)
+    if root.tk.call("tk", "windowingsystem") != "aqua":
+        assert ikon, "vindusikonet ble ikke lastet"
     app = App(root)
     app.v_email.set("test@example.com")
     app.set_center(60.365, 5.348)

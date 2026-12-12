@@ -22,6 +22,8 @@ for pkg in ("xarray", "pandas", "numpy", "netCDF4", "scipy", "openpyxl", "pydap"
     except Exception:
         pass
 hiddenimports += collect_submodules("calmeps")
+datas += [(str(ROOT / "calmeps" / "assets"), "calmeps/assets")]
+ICON_DIR = ROOT / "packaging" / "ikon"
 hiddenimports += ["openpyxl", "scipy.interpolate", "scipy.spatial", "PIL._tkinter_finder",
                   "xarray.backends.netCDF4_", "xarray.backends.pydap_", "matplotlib.backends.backend_agg"]
 
@@ -37,18 +39,19 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="CALMEPS", debug=False, strip=False, upx=False,
-          console=False)
+          console=False, icon=str(ICON_DIR / "CALMEPS.ico"))
 exes = [exe]
 if sys.platform.startswith("win"):
     # Egen konsollversjon for kommandolinje og selvtester (GUI-exe har ingen stdout på Windows)
     exes.append(EXE(pyz, a.scripts, [], exclude_binaries=True, name="CALMEPS-cli", debug=False, strip=False,
-                    upx=False, console=True))
+                    upx=False, console=True, icon=str(ICON_DIR / "CALMEPS.ico")))
 coll = COLLECT(*exes, a.binaries, a.datas, strip=False, upx=False, name="CALMEPS")
 
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name="CALMEPS.app",
+        icon=str(ICON_DIR / "CALMEPS.icns"),
         bundle_identifier="no.karinaodegard.calmeps",
         version=version,
         info_plist={

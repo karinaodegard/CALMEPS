@@ -16,7 +16,7 @@ Last ned riktig fil under [Releases](../../releases/latest).
 | Mac (M1 og nyere) | `CALMEPS-macOS-AppleSilicon.zip` | Pakk ut og flytt `CALMEPS.app` til Programmer. Høyreklikk på appen og velg **Åpne** første gang (appen er ikke signert). Alternativt: `xattr -dr com.apple.quarantine /Applications/CALMEPS.app` |
 | Windows 10/11 på vanlig PC | `CALMEPS-Windows-x64.zip` | Pakk ut mappen og start `CALMEPS.exe`. Velg **Mer informasjon → Kjør likevel** hvis SmartScreen advarer. `CALMEPS-cli.exe` er samme program for kommandolinjen |
 | Windows 11 på ARM (Parallels på Mac, Snapdragon-PC) | `CALMEPS-Windows-ARM64.zip` | Som over. Bruk denne i stedet for x64-versjonen; den kjører uten emulering og er mye raskere |
-| Fedora på Mac M1/M2 (Asahi), annen Linux ARM64 | `CALMEPS-Linux-aarch64.tar.gz` | `tar xzf CALMEPS-Linux-aarch64.tar.gz` og start `./CALMEPS/CALMEPS` |
+| Fedora på Mac M1/M2 (Asahi), annen Linux ARM64 | `CALMEPS-Linux-aarch64.tar.gz` | `tar xzf CALMEPS-Linux-aarch64.tar.gz` og start `./CALMEPS/CALMEPS`. Kjør `./CALMEPS/legg-til-i-menyen.sh` én gang for å få CALMEPS med ikon i programmenyen |
 
 Linux-versjonen er bygget på Ubuntu 22.04 ARM64 (glibc 2.35) og virker på nyere distribusjoner.
 Byggejobben sjekker at alle biblioteker kan lastes med 16 KB minnesider, som Asahi-kjernen bruker.

@@ -132,9 +132,14 @@ jobs:
         run: |
           mkdir -p ut
           case "$RUNNER_OS" in
-            macOS) ditto -c -k --sequesterRsrc --keepParent dist/CALMEPS.app "ut/CALMEPS-${{ matrix.navn }}.zip" ;;
+            macOS)
+              test -f dist/CALMEPS.app/Contents/Resources/CALMEPS.icns
+              ditto -c -k --sequesterRsrc --keepParent dist/CALMEPS.app "ut/CALMEPS-${{ matrix.navn }}.zip" ;;
             Windows) (cd dist && python -m zipfile -c "../ut/CALMEPS-${{ matrix.navn }}.zip" CALMEPS) ;;
-            Linux) tar -C dist -czf "ut/CALMEPS-${{ matrix.navn }}.tar.gz" CALMEPS ;;
+            Linux)
+              cp packaging/linux/legg-til-i-menyen.sh dist/CALMEPS/
+              test -f dist/CALMEPS/_internal/calmeps/assets/calmeps.png
+              tar -C dist -czf "ut/CALMEPS-${{ matrix.navn }}.tar.gz" CALMEPS ;;
           esac
           ls -la ut
       - uses: actions/upload-artifact@v4
