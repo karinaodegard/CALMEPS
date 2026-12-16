@@ -134,6 +134,24 @@ jobs:
           assert sam == open(os.path.join(out, "ALL_CLOUD.DAT")).read()
           print("Samlet_CLOUD.DAT = ALL_CLOUD.DAT")
           PY
+      - name: "E2E: gjenoppta – ferdig måned hoppes over, slettet 3D.DAT lages likt på nytt"
+        if: github.event_name == 'push' || inputs.e2e
+        timeout-minutes: 50
+        run: |
+          OUT="$RUNNER_TEMP/e2e"
+          F=$(ls "$OUT"/*_3D.DAT | head -1)
+          python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n')).hexdigest())" "$F" > "$RUNNER_TEMP/sha1.txt"
+          ls -R "$OUT/_calmeps_gjenoppta"
+          "$BIN" --inp "$RUNNER_TEMP/CALMET.inp" --prosjekt E2E \
+                 --epost karinaodegard@users.noreply.github.com --kjerner 1 --mappe "$OUT" | tee "$RUNNER_TEMP/r2.log"
+          grep -q "allerede ferdige og hoppes over" "$RUNNER_TEMP/r2.log"
+          rm "$F"
+          "$BIN" --inp "$RUNNER_TEMP/CALMET.inp" --prosjekt E2E \
+                 --epost karinaodegard@users.noreply.github.com --kjerner 1 --mappe "$OUT" | tee "$RUNNER_TEMP/r3.log"
+          test -f "$F"
+          python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n')).hexdigest())" "$F" > "$RUNNER_TEMP/sha2.txt"
+          cat "$RUNNER_TEMP/sha1.txt" "$RUNNER_TEMP/sha2.txt"
+          cmp "$RUNNER_TEMP/sha1.txt" "$RUNNER_TEMP/sha2.txt"
       - name: Pakk
         run: |
           mkdir -p ut
