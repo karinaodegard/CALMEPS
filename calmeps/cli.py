@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mappe", help="utmappe")
     p.add_argument("--kjerner", type=int, default=4)
     p.add_argument("--prognose", action="store_true", help="hent nyeste varsel i stedet for arkivet")
+    p.add_argument("--ikke-gjenoppta", action="store_true",
+                   help="hent alle måneder på nytt (standard: hopp over ferdige måneder og dager)")
+    p.add_argument("--hent-gap", action="store_true",
+                   help="hent dager som ble fylt med kopi (gap-fill) i en tidligere kjøring, på nytt")
+    p.add_argument("--gi-opp-min", type=float, default=30.0,
+                   help="minutter før en dag som ikke lar seg hente, gis opp og fylles (standard 30)")
     p.add_argument("--ikke-lakes", action="store_true",
                    help="ikke lag Lakes CALPUFF View-format (CALMET_READY_3D_Lakes/)")
     p.add_argument("--selftest", action="store_true", help=argparse.SUPPRESS)
@@ -67,7 +73,8 @@ def job_from_args(a):
     return Job(project=a.prosjekt or d.get("project_name") or "CALMEPS", out_dir=a.mappe, center_x=float(cx),
                center_y=float(cy), zone=int(zone), domain_km=float(dom), start=a.fra or d.get("start_date", ""),
                end=a.til or d.get("end_date", ""), email=a.epost or "", cores=a.kjerner, forecast=a.prognose,
-               grid=grid, lakes=not a.ikke_lakes)
+               grid=grid, lakes=not a.ikke_lakes, resume=not a.ikke_gjenoppta, refetch_gaps=a.hent_gap,
+               day_budget_min=a.gi_opp_min)
 
 
 def check_opendap(email: str, out_dir: str | None = None) -> tuple[bool, list[str]]:

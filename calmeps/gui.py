@@ -59,6 +59,9 @@ class App(ttk.Frame):
         self.v_cores = tk.StringVar(value=str(self.cfg.get("cores", min(4, ncpu))))
         self.v_out = tk.StringVar(value=self.cfg.get("out_dir", str(settings.default_out_dir())))
         self.v_lakes = tk.BooleanVar(value=bool(self.cfg.get("lakes", True)))
+        self.v_resume = tk.BooleanVar(value=bool(self.cfg.get("resume", True)))
+        self.v_refetch = tk.BooleanVar(value=False)  # bevisst valg hver gang
+        self.v_budget = tk.StringVar(value=str(self.cfg.get("day_budget_min", 30)))
         self.v_status = tk.StringVar(value="Velg senter i kartet.")
         self.v_info = tk.StringVar()
         self.v_days = tk.StringVar()
@@ -167,6 +170,14 @@ class App(ttk.Frame):
         ttk.Checkbutton(frm, text="Lag også Lakes CALPUFF View-format", variable=self.v_lakes).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(2, 0))
         r += 1
+        ttk.Checkbutton(frm, text="Gjenoppta: hopp over ferdige måneder og dager", variable=self.v_resume).grid(
+            row=r, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        r += 1
+        ttk.Checkbutton(frm, text="Hent gap-fill-dager på nytt (dager fylt med kopi)", variable=self.v_refetch).grid(
+            row=r, column=0, columnspan=3, sticky="w")
+        r += 1
+        row("Gi opp en dag etter:", ttk.Entry(frm, textvariable=self.v_budget, width=6),
+            ttk.Label(frm, text="min (fylles, kan hentes senere)", foreground="#666"))
 
         btns = ttk.Frame(left)
         btns.pack(fill="x", pady=(10, 0))
@@ -359,7 +370,9 @@ class App(ttk.Frame):
                   zone=zone, domain_km=float(self.domain_km()), start=self.v_start.get(), end=self.v_end.get(),
                   email=self.v_email.get().strip(), cores=max(1, cores), forecast=forecast,
                   grid=self.grid if (self.grid and int(self.grid["IUTMZN"]) == zone) else None,
-                  lakes=bool(self.v_lakes.get()))
+                  lakes=bool(self.v_lakes.get()), resume=bool(self.v_resume.get()),
+                  refetch_gaps=bool(self.v_refetch.get() and self.v_resume.get()),
+                  day_budget_min=max(5.0, float(parse_number(self.v_budget.get() or "30"))))
         job.validate()
         return job
 
@@ -457,7 +470,8 @@ class App(ttk.Frame):
         d = dict(self.cfg)
         d.update(project=self.v_project.get(), zone_mode=self.v_zone.get(), domain_km=self.domain_km(),
                  start=self.v_start.get(), end=self.v_end.get(), email=self.v_email.get().strip(),
-                 cores=self.v_cores.get(), out_dir=self.v_out.get(), lakes=bool(self.v_lakes.get()))
+                 cores=self.v_cores.get(), out_dir=self.v_out.get(), lakes=bool(self.v_lakes.get()),
+                 resume=bool(self.v_resume.get()), day_budget_min=self.v_budget.get())
         if self.center:
             d.update(lat=self.center[0], lon=self.center[1])
         settings.save(d)

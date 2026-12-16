@@ -71,6 +71,25 @@ derimot i lokal standardtid: CALMET leter etter posten som har samme sluttid som
 MEPS-tidspunktet, regnet om til lokal tid. For norsk normaltid (UTC+0100) er tidene de samme
 som i tidligere versjoner.
 
+### Gjenoppta etter brudd
+
+Et uttrekk over ett til tre år tar mange timer. Stopper det (strømbrudd, nettverk, feil hos MET
+eller «Avbryt»), start det på nytt med samme senter, domene og mappe:
+
+- Måneder som er ferdige, hoppes over.
+- I en måned som ble avbrutt, brukes dagene som allerede er hentet. Bare resten hentes.
+- En dag som ikke lar seg hente innen tidsgrensen (standard 30 min), gis opp og fylles med kopi av
+  nabodagen (gap-fill), slik at resten av uttrekket går videre. Loggen lister slike dager til slutt.
+- Kryss av **Hent gap-fill-dager på nytt** for å prøve dem igjen senere. Bare de dagene hentes, og
+  måneden skrives på nytt.
+
+Hurtiglageret ligger i `_calmeps_gjenoppta/` i utmappen. Dager slettes derfra når måneden er
+ferdig uten hull. Endres senter, sone, domene eller CALMET-gitteret, starter uttrekket på nytt.
+Ta bort avkryssingen for **Gjenoppta** for å hente alt på nytt.
+
+Måneder laget av eldre versjoner (før 2.2) kjennes også igjen: en komplett 3D.DAT hoppes over, og
+gap-fill-dagene leses fra månedsloggen.
+
 ### Hvis ingen dager blir hentet
 
 CALMEPS henter data med netCDF-biblioteket. Hvis det ikke får kontakt med MET, men vanlig HTTPS
@@ -89,6 +108,7 @@ OPeNDAP via netCDF-biblioteket) og viser feilmeldingen. Når en dag mangler, st�
 | `CALMET_READY_3D_Lakes/` | Lakes CALPUFF View-format (standard): `MEPS_..._Lakes.DAT` (3D.DAT 2.1 med CRLF), CLOUD.DAT-filene og `<prosjekt>_Samlet_CLOUD.DAT` |
 | `MEPS_..._snowmap.npy`, `..._snowmap_grid.npz` | Snødekke per MEPS-celle (brukes av GEO.DAT-generering) |
 | `MEPS_..._<nr>.log` | Logg per måned |
+| `_calmeps_gjenoppta/` | Status og hurtiglager for gjenopptak (kan slettes når uttrekket er ferdig) |
 
 ## Kommandolinje
 
@@ -96,6 +116,7 @@ OPeNDAP via netCDF-biblioteket) og viser feilmeldingen. Når en dag mangler, st�
 CALMEPS --lat 63.43 --lon 10.39 --domene 15 --fra 2026-11-01 --til 2026-11-30 \
         --epost navn@firma.no --mappe ./MEPS --kjerner 4
 CALMEPS --inp CALMET.inp --epost navn@firma.no --mappe ./calmet_input
+CALMEPS --inp CALMET.inp --epost navn@firma.no --mappe ./calmet_input --hent-gap   # prøv gap-fill-dagene igjen
 CALMEPS --x 569000 --y 7034000 --sone 33 --domene 40 --prognose --epost navn@firma.no --mappe ./prognose
 ```
 

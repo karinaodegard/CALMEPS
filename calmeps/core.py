@@ -24,7 +24,7 @@ import pandas as pd
 import xarray as xr
 from pyproj import Transformer
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 
 def solar_elevation(dt_utc, lat, lon):
@@ -368,7 +368,17 @@ def _load_meta(ds_sub):
     return meta.isel(time=0, missing_dims='ignore').load()
 
 # --- Sjekk av filen på THREDDS før åpning (HTTP-status) ---
-_NET = {"ua": f"CALMEPS/{VERSION}", "log": None}
+_NET = {"ua": f"CALMEPS/{VERSION}", "log": None, "deadline": None}
+DAY_BUDGET_S = 30 * 60  # standard tidsgrense per dag før dagen gis opp og fylles (gap-fill)
+
+
+class DayTimeout(TimeoutError):
+    """Tidsgrensen for dagen er nådd – dagen gis opp og fylles, kan hentes på nytt senere."""
+
+
+def _deadline_passed(extra=0.0):
+    dl = _NET.get("deadline")
+    return bool(dl) and time.time() + extra > dl
 _BUSY = (429, 500, 502, 503, 504)
 _WAITS = (20, 60, 120, 240)
 
@@ -413,6 +423,8 @@ def check_dap(url, waits=_WAITS, sleep=time.sleep):
                 wait = max(wait, min(300, int(retry_after)))
             except (TypeError, ValueError):
                 pass
+            if _deadline_passed(wait):
+                raise DayTimeout(f"{name}: MET svarer travelt (HTTP {code}), og tidsgrensen for dagen er nådd")
             _net_log(f"  MET svarer travelt (HTTP {code}) for {name} – venter {wait} s og prøver igjen")
             sleep(wait)
             continue
@@ -430,7 +442,7 @@ def _with_retries(fn, max_retries=3):
         try:
             return fn()
         except Exception as e:
-            if attempt < max_retries - 1:
+            if attempt < max_retries - 1 and not _deadline_passed():
                 time.sleep(random.uniform(2.0, 5.0)) # Exponential backoff
             else:
                 raise e
@@ -532,8 +544,17 @@ def _short_err(e):
     return msg if len(msg) < 300 else msg[:300] + " …"
 
 
-def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_email, q_out, grid_params=None):
-    month_dates, chunk_idx = chunk_data
+def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_email, q_out, grid_params=None,
+                   cache_dir=None, day_budget_s=DAY_BUDGET_S, refetch=None):
+    """Henter én måned og skriver 3D.DAT (+ CLOUD.DAT).
+
+    cache_dir: hurtiglager for gjenopptak (se resume.py). Dager som finnes der, leses derfra,
+    unntatt dager i «refetch» (ÅÅÅÅMMDD), som hentes på nytt.
+    day_budget_s: hvor lenge vi prøver én dag før den gis opp og fylles (gap-fill).
+    """
+    from . import resume as R
+    month_dates, chunk_idx = chunk_data[0], chunk_data[1]
+    refetch = set(refetch or ())
     try:
         setup_dods_conf(out_dir, user_email)
         # Anti-DDoS forsinkelse for flerkjerne-start
@@ -560,12 +581,26 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
         ix, iy = None, None
         x1_km, y1_km = 0.0, 0.0
         qa_node_info = None # (lat, lon, utmx, utmy, rel_y, rel_x)
+        utm_coords_sub = None
+        _gs = R.load_grid(cache_dir)
+        if _gs:
+            ix, iy, x1_km, y1_km = _gs["ix"], _gs["iy"], _gs["x1_km"], _gs["y1_km"]
+            qa_node_info, utm_coords_sub, ds_meta = _gs["qa_node_info"], _gs["utm_coords_sub"], _gs["ds_meta"]
+        n_cached = 0
         
         for curr in month_dates:
+            dt_str = curr.strftime('%Y%m%d')
+            if dt_str not in refetch and ds_meta is not None:
+                _pk = R.load_day(cache_dir, curr)
+                if _pk is not None:
+                    collected_data.append(_pk)
+                    n_cached += 1
+                    if q_out: q_out.put(('progress', 1))
+                    continue
             # Hvil før neste fil
             time.sleep(random.uniform(1.0, 2.0)) 
+            _NET["deadline"] = (time.time() + float(day_budget_s)) if day_budget_s else None
 
-            dt_str = curr.strftime('%Y%m%d')
             base = f"https://thredds.met.no/thredds/dodsC/meps25epsarchive/{curr.year}/{curr.month:02d}/{curr.day:02d}/"
             
             sources = []
@@ -578,6 +613,10 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
             found = False
             open_errors = {}
             for ml_fn, sfc_fn in sources:
+                if _deadline_passed():
+                    open_errors["(tidsgrense)"] = (f"ga opp etter {float(day_budget_s) / 60:g} min – "
+                                                   "dagen kan hentes på nytt senere")
+                    break
                 try:
                     ds = open_met_dataset(base + ml_fn)
                     log_local(f"  Åpnet {ml_fn}")
@@ -638,7 +677,7 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                                 )
                                 
                             ds_sub = ds_mem.isel(x=slice(ix, ix+nx_ext), y=slice(iy, iy+ny_ext), time=slice(0, 24))
-                            if 'utm_coords_sub' not in locals() or utm_coords_sub is None:
+                            if utm_coords_sub is None:
                                 utm_coords_sub = (utm_x_grid[iy:iy+ny_ext, ix:ix+nx_ext], utm_y_grid[iy:iy+ny_ext, ix:ix+nx_ext])
 
                             # --- SIKKERHETSMEKANISME: INTERPOLERING AV LAV OPPLØSNING ---
@@ -799,7 +838,15 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                                 'times': strict_times, 'found': True, 'orig_date': curr
                             }
                             collected_data.append(packet)
-                            if ds_meta is None: ds_meta = _load_meta(ds_sub)
+                            if ds_meta is None:
+                                ds_meta = _load_meta(ds_sub)
+                                R.save_grid(cache_dir, {"ix": ix, "iy": iy, "x1_km": x1_km, "y1_km": y1_km,
+                                                        "qa_node_info": qa_node_info,
+                                                        "utm_coords_sub": utm_coords_sub, "ds_meta": ds_meta})
+                            try:
+                                R.save_day(cache_dir, curr, packet)
+                            except Exception as _ce:  # noqa: BLE001
+                                log_local(f"  (kunne ikke lagre {dt_str} i hurtiglageret: {_ce})")
                             
                             msg = f"  OK {dt_str} [Member: {m_idx}]"
                             if m_idx > 0:
@@ -821,6 +868,7 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                     open_errors[ml_fn] = _short_err(_e)
                     continue
                 
+            _NET["deadline"] = None
             if not found:
                 log_local(f"  [MISSING DATA] {dt_str} - Marked for gap-fill")
                 # vis hvorfor (ulike feilmeldinger fra forsøkene på å åpne filene)
@@ -830,6 +878,8 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
                 collected_data.append({'found': False, 'orig_date': curr})
                 if q_out: q_out.put(('progress', 1))
         
+        if n_cached:
+            log_local(f"  {n_cached} dag(er) i {start_m[:6]} lest fra hurtiglageret (hentet i en tidligere kjøring)")
         global_fallback = next((p for p in collected_data if p['found']), None)
         if global_fallback is None: return f"File chunk {chunk_idx} failed."
         
@@ -946,8 +996,17 @@ def worker_process(chunk_data, p_name, zone, cx, cy, out_dir, domain_size, user_
             except Exception as e:
                 log_local(f"Feil under generering av CLOUD.DAT: {e}")
         
+        gap_days = [p['orig_date'].strftime('%Y%m%d') for p in collected_data if not p['found']]
+        if cache_dir:
+            try:
+                R.save_qa(cache_dir, month_dates, qa_series, qa_node_info)
+                R.write_status(cache_dir, month_dates, fpath, gap_days)
+                if not gap_days:  # ferdig uten hull: dagene trengs ikke lenger
+                    R.drop_days(cache_dir, month_dates)
+            except Exception as _se:  # noqa: BLE001
+                log_local(f"  (kunne ikke skrive status for gjenopptak: {_se})")
         if q_out: q_out.put(('qa_data', (qa_series, qa_node_info)))
-        return f"File {base_name}_3D.DAT complete{(' (Gap-filled)' if gaps_filled > 0 else '')}."
+        return f"File {base_name}_3D.DAT complete{(' (Gap-filled: ' + ', '.join(gap_days) + ')' if gaps_filled > 0 else '')}."
     except Exception as e: return f"Process chunk {chunk_idx} crashed: {e}"
 
 def worker_process_forecast(p_name, zone, cx, cy, out_dir, domain_size, user_email, q_out):

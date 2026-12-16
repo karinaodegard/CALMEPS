@@ -87,3 +87,16 @@ def test_lakes_default_on(app):
     assert app.make_job(False).lakes is True
     app.v_lakes.set(False)
     assert app.make_job(False).lakes is False
+
+
+def test_resume_options(app):
+    app.v_email.set("a@b.no")
+    app.set_center(60.365, 5.348)
+    job = app.make_job(False)
+    assert job.resume is True and job.refetch_gaps is False and job.day_budget_min == 30
+    app.v_refetch.set(True)
+    app.v_budget.set("12")
+    job = app.make_job(False)
+    assert job.refetch_gaps is True and job.day_budget_min == 12
+    app.v_resume.set(False)
+    assert app.make_job(False).refetch_gaps is False  # gir ikke mening uten gjenopptak
